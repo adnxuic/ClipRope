@@ -1,6 +1,9 @@
 #include "platform_win/floating.hpp"
 #include "platform_win/workspace.hpp"
 #include "presentation/color_preview.hpp"
+#include "persistence/history_store.hpp"
+#include "rendering/card_browser.hpp"
+#include "../integration/history_fixture.hpp"
 #ifdef CLIPROPE_DRAW_PROBES
 #include "rendering/workspace_paint.hpp"
 #include "workspace_fixture_frame.hpp"
@@ -9,6 +12,8 @@
 #include <chrono>
 #endif
 #include <algorithm>
+#include <array>
+#include <cstring>
 #include <iostream>
 #include <stdexcept>
 
@@ -571,6 +576,130 @@ void resize_surfaces() {
             "Resize changed the clipboard or dispatched an unexpected action");
 }
 
+// Compare the ink actually drawn during a live drag with the same saved text
+// supplied in full. The legacy control ends at the 128-unit menu label.
+enum class PaperInput { saved, complete, legacy };
+using PaperFrames = std::array<unsigned, 5>;
+PaperFrames resize_text_frames(rendering::CardBrowser& browser, const domain::Id& id, const std::wstring& text,
+                               PaperInput input, bool floating) {
+    constexpr unsigned ink = 0x902674;
+    auto card = browser.summary(id, true);
+    card.style.text_color = ink;
+    card.style.bold = true;
+    if (input != PaperInput::saved) {
+        card.paper_text = input == PaperInput::complete ? text : text.substr(0, application::card_text_prefix_units);
+        card.paper_has_more = false;
+    }
+    std::optional<application::CardSummary> pending;
+    unsigned reads = 0;
+    auto request = [&](const application::CardSummary& shown) { pending = shown; };
+    win::FloatingActions fa;
+    fa.request_paper = request;
+    fa.resize = [](const auto&, auto, const auto*) {};
+    win::Floating sheet(std::move(fa));
+    auto spacer = application::CardSummary{};
+    spacer.entry.id = "space-before-text";
+    spacer.entry.rope_id = "main";
+    const std::array cards{spacer, card};
+    win::WorkspaceReads listing;
+    listing.count = [&](auto) { return cards.size(); };
+    listing.page = [&](auto, size_t offset, size_t count) {
+        return std::vector<application::CardSummary>(cards.begin() + std::min(offset, cards.size()),
+                                                     cards.begin() + std::min(offset + count, cards.size()));
+    };
+    listing.position = [&](auto, auto entry) -> std::optional<size_t> { return entry == id ? 1u : 0u; };
+    listing.load_anchor = [](auto) { return application::Anchor{}; };
+    listing.save_anchor = [](auto, const auto&) {};
+    win::WorkspaceActions wa;
+    wa.request_paper = request;
+    wa.resize = [](const auto&, auto, const auto*) {};
+    win::Workspace shelf(std::move(listing), std::move(wa));
+    if (floating) {
+        card.entry.rope_id.reset();
+        card.entry.sort_key.reset();
+        require(sheet.open(card, {"", 100, 150, 240, 160}), "Text resize Floating window unavailable");
+    } else {
+        require(shelf.open(), "Text resize workspace unavailable");
+        shelf.show("main");
+    }
+    HWND hwnd = floating ? sheet.window() : shelf.window();
+    auto paper = [&] {
+        if (floating) return bounds(hwnd);
+        for (const auto& [entry, rect] : shelf.slots()) if (entry == id) return rect;
+        throw std::runtime_error("Text resize lost its Hanging card");
+    };
+    auto painted = [&] {
+        auto region = paper();
+        MapWindowPoints(nullptr, hwnd, reinterpret_cast<POINT*>(&region), 2);
+        region.left = std::max(0L, region.left);
+        region.top = std::max(0L, region.top + (floating ? at(hwnd, 0, 44).y : 0));
+        for (unsigned pass = 0; pass != 8; ++pass) {
+            const auto pixels = read_paper(hwnd, {0,0}, region, ink).ink_pixels;
+            if (!pending) return pixels;
+            auto next = std::move(*pending);
+            pending.reset();
+            require(next.entry.id == id && browser.extend_paper(next, next.paper_body().size() + application::paper_text_chunk_units),
+                    "Text resize requested a stale card or failed to extend its saved paper");
+            ++reads;
+            if (floating) sheet.update_paper(next);
+            else shelf.update_paper(next);
+        }
+        throw std::runtime_error("Text preview did not settle after bounded reads");
+    };
+    PaperFrames frames{painted()};
+    const auto original = paper();
+    const auto distance = at(hwnd, floating ? 240 : 86, floating ? 160 : 148);
+    auto point = [](HWND window, UINT msg, POINT p) {
+        ScreenToClient(window, &p);
+        send(window, msg, p, msg == WM_LBUTTONUP ? 0 : MK_LBUTTON);
+    };
+    const POINT start{original.right - 2, original.bottom - 2};
+    for (int step = 1; step <= 3; ++step) {
+        const POINT end{start.x + (step & 1 ? distance.x : 0), start.y + (step & 2 ? distance.y : 0)};
+        point(hwnd, WM_LBUTTONDOWN, start);
+        auto capture = GetCapture();
+        require(capture, "Text resize missed the paper corner");
+        point(capture, WM_MOUSEMOVE, end);
+        frames[step] = painted();
+        point(capture, WM_MOUSEMOVE, start);
+        SendMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+    }
+    frames.back() = painted();
+    require(frames.front() && frames.back() == frames.front(), "Shrinking text did not restore the original wrapped lines");
+    require(input != PaperInput::saved || reads > 0, "Resizing never requested the saved text beyond the initial chunk");
+    return frames;
+}
+
+void resize_text_preview() {
+    history_fixture::Directory fixture;
+    persistence::HistoryStore store(fixture.path);
+    rendering::CardBrowser browser{persistence::Browser(store)};
+    for (bool link : {false, true}) {
+        std::wstring text = link ? L"https://example.test/" : L"Paper notes\r\n";
+        while (text.size() < 146) text += link ? L"WW/" : L"WWW ";
+        // A narrow-glyph run occupies little space but crosses the initial
+        // disk-read boundary. An enlarged sheet has room for its visible tail.
+        text.append(application::paper_text_chunk_units, L'\u200b');
+        text += link ? L"late/path/with/more/details" : L"下半段记录\r\nAfternoon details";
+        domain::Format format;
+        format.standard_id = CF_UNICODETEXT;
+        format.bytes.resize((text.size() + 1) * sizeof(wchar_t));
+        std::memcpy(format.bytes.data(), text.c_str(), format.bytes.size());
+        auto id = store.admit("main", domain::Snapshot{{format}});
+        require((browser.summary(id, true).kind == application::CardKind::link) == link, "Fixture lost text or link projection");
+        for (bool floating : {false, true}) {
+            auto expected = resize_text_frames(browser, id, text, PaperInput::complete, floating);
+            auto old = resize_text_frames(browser, id, text, PaperInput::legacy, floating);
+            auto actual = resize_text_frames(browser, id, text, PaperInput::saved, floating);
+            std::cout << (floating ? "Floating" : "Hanging") << (link ? " URL" : " text") << " original/wide/tall/large/restored ink:";
+            for (size_t i = 0; i < actual.size(); ++i) std::cout << ' ' << actual[i] << '/' << expected[i] << '/' << old[i];
+            std::cout << std::endl;
+            require(actual == expected, "Live resized text differs from its full saved reference");
+            require(actual[3] > old[3] && actual[3] > actual.front(), "Enlarged paper did not draw the late saved text");
+        }
+    }
+}
+
 #ifdef CLIPROPE_DRAW_PROBES
 template<class Paint>
 void time_surface(const char* surface, const char* stage, int trial, Paint paint) {
@@ -717,11 +846,17 @@ void close_frames(const std::filesystem::path& output) {
 
 void recover_editor_frame(const std::filesystem::path& output) {
     win::InlineEditorHost editor;
-    unsigned writes{}, completions{};
+    unsigned writes{}, completions{}, paper_requests{};
+    std::wstring expected = L"Unsaved draft";
+    std::optional<application::CardSummary> saved_request;
     win::FloatingActions actions;
     actions.editor = &editor;
+    actions.request_paper = [&](const application::CardSummary& staged) {
+        if (editor.request_paper(staged)) ++paper_requests;
+        else saved_request = staged;
+    };
     actions.save_text = [&](const application::TextDraft&, std::wstring_view text) -> domain::Id {
-        require(text == L"Unsaved draft", "Recovered editor wrote a different draft");
+        require(text == expected, "Recovered editor wrote a different draft");
         ++writes;
         return "new-snapshot";
     };
@@ -767,6 +902,57 @@ void recover_editor_frame(const std::filesystem::path& output) {
     wait_for_edit();
     require(!editor.owner() && writes == 1 && completions == 1, "Transient fault lost or duplicated the retry");
     workspace_fixture::frame(window.window(), output / "saved.bmp", false);
+
+    expected = std::wstring(application::paper_text_chunk_units + 100, L'i') + L" visible end";
+    model.style.font_size = 6;
+    model.entry.snapshot_id = "new-snapshot";
+    ++model.entry.revision;
+    model.scale = {2, 2};
+    window.update(model);
+    window.edit_text({model.entry.id, model.entry.revision, L"Unsaved draft"});
+    require(SetWindowTextW(field, expected.c_str()), "Could not load the long draft");
+    editor.save();
+    const auto* staged = editor.preview();
+    require(paper_requests && staged && staged->paper_body() == expected && !staged->paper_has_more &&
+                staged->text.size() <= application::card_text_prefix_units,
+            "First save frame did not fill the paper from the submitted draft");
+    wait_for_edit();
+    require(writes == 2 && !editor.owner(), "Long draft failed to commit exactly once");
+
+    const auto chunk = application::paper_text_chunk_units;
+    const auto original = L"First line\n" + std::wstring(chunk, L'\u200b') + std::wstring(5000, L'W');
+    model.text = L"First line";
+    model.paper_text = original.substr(0, chunk);
+    model.paper_has_more = true;
+    window.update(model);
+    window.edit_text({model.entry.id, model.entry.revision, original});
+    require(SetWindowTextW(field, L"Discard this replacement"), "Could not set the cancellation draft");
+    saved_request.reset();
+    editor.cancel();
+    require(saved_request && saved_request->entry.snapshot_id == model.entry.snapshot_id &&
+                editor.owner() == window.window() && IsWindowVisible(host),
+            "Cancellation hid the editor before its saved paper continuation arrived");
+    saved_request->paper_text = original;
+    saved_request->paper_has_more = false;
+    window.update_paper(*saved_request);
+    wait_for_edit();
+    require(!editor.owner() && writes == 2, "Cancelling after the saved paper arrived wrote the draft");
+
+    // Observe the summary passed back to the owner on an unchanged save. Rich
+    // Edit supplies CRLF; future snapshot reads must start at the original LF offset.
+    std::optional<application::CardSummary> returned;
+    const auto before = paper_requests;
+    editor.bind(window.window(), {model.entry.id, model.entry.revision, original}, model,
+        [&](const auto&, auto) -> domain::Id { ++writes; return "unexpected-write"; },
+        [&] { read_paper(window.window(), {0,0}, {}, 0); return true; },
+        [&](const application::CardSummary* saved) { if (saved) returned = *saved; });
+    editor.save();
+    wait_for_edit();
+    require(writes == 2 && paper_requests > before && returned && returned->paper_has_more &&
+                returned->entry.snapshot_id == model.entry.snapshot_id && returned->entry.revision == model.entry.revision &&
+                returned->paper_body().size() > chunk && original.starts_with(returned->paper_body()) &&
+                model.extend_paper(*returned),
+            "Unchanged save lost the expanded prefix or continued from Rich Edit's CRLF offsets");
 }
 
 void recover_draw(const std::filesystem::path& output) {
@@ -868,6 +1054,8 @@ int main(int argc, char** argv) {
     }
     int status = 0;
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--resize-text") resize_text_preview();
+        else
 #ifdef CLIPROPE_DRAW_PROBES
         if (argc == 3 && std::string_view(argv[1]) == "--draw-recovery") recover_draw(argv[2]);
         else if (argc == 3 && std::string_view(argv[1]) == "--editor-recovery") recover_editor_frame(argv[2]);

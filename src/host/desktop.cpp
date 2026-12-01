@@ -65,6 +65,7 @@ constexpr UINT find_ready = WM_APP + 247;
 constexpr UINT snip_bound = WM_APP + 252;
 constexpr UINT retry_note = WM_APP + 253;
 constexpr UINT preview_ready = WM_APP + 211;
+constexpr UINT read_paper = WM_APP + 257;
 constexpr UINT head_change_ready = WM_APP + 250;
 constexpr UINT capture_ready = WM_APP + 251;
 
@@ -535,6 +536,29 @@ private:
         for (auto& card : cards) presentation::localize_card(card, language_);
         return cards;
     }
+    void request_paper(const application::CardSummary& card) {
+        if (inline_editor_.request_paper(card) || card.entry.snapshot_id.empty()) return;
+        const auto key = std::make_pair(card.entry.id, card.entry.snapshot_id);
+        const bool first = pending_paper_.empty();
+        auto [pending, inserted] = pending_paper_.try_emplace(key, card);
+        if (!inserted && pending->second.paper_body().size() < card.paper_body().size()) pending->second = card;
+        if (first && !PostMessageW(listener_, read_paper, 0, 0))
+            pending_paper_.clear();
+    }
+    void extend_requested_paper() {
+        decltype(pending_paper_) requests;
+        requests.swap(pending_paper_);
+        for (auto& pending : requests) {
+            auto& card = pending.second;
+            const auto floating = floating_.active().find(card.entry.id);
+            if (!workspace_->visible() && floating == floating_.active().end()) continue;
+            const auto units = std::max(application::paper_text_chunk_units, card.paper_body().size()) * 2;
+            // Keep the last readable prefix on failure. Reloading the card retries.
+            if (!browser_.extend_paper(card, units)) card.paper_has_more = false;
+            workspace_->update_paper(card);
+            if (floating != floating_.active().end()) floating->second->update_paper(card);
+        }
+    }
     using Press = host::CardPress;
 
     void press_card(const domain::Id& id, HWND surface) {
@@ -658,6 +682,7 @@ private:
 
     win::WorkspaceActions workspace_actions() {
         win::WorkspaceActions actions;
+        actions.request_paper = [this](const auto& card) { request_paper(card); };
         actions.colors = &colors_;
         actions.screenshot_hover = screenshot_hover_.get();
         actions.resize = resize_action();
@@ -1007,6 +1032,7 @@ private:
     }
     win::FloatingActions floating_actions() {
         win::FloatingActions actions;
+        actions.request_paper = [this](const auto& card) { request_paper(card); };
         actions.colors = &colors_;
         actions.screenshot_hover = screenshot_hover_.get();
         actions.resize = resize_action();
@@ -2052,6 +2078,7 @@ private:
             }
             return 0;
         case find_ready: accept_find(); return 0;
+        case read_paper: extend_requested_paper(); return 0;
         case preview_ready: {
 #ifdef CLIPROPE_DESKTOP_PROBES
             ++preview_batches_;
@@ -2248,6 +2275,7 @@ private:
     persistence::Browser records_;
     domain::Id last_reveal_attempt_;
     rendering::CardBrowser browser_;
+    std::map<std::pair<domain::Id, domain::Id>, application::CardSummary> pending_paper_;
     ULONGLONG paste_deadline_{};
     host::RecallSession recall_session_;
     bool show_after_bind_{};

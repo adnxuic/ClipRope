@@ -13,19 +13,28 @@
 #include <utility>
 
 namespace cliprope::presentation {
-inline constexpr std::size_t text_preview_units = application::card_text_prefix_units;
-inline std::wstring text_preview(std::wstring_view value, std::optional<std::wstring>& paper_override) {
-    std::wstring text, paper;
-    for (auto unit : value.substr(0, text_preview_units)) {
+inline std::wstring paper_preview(std::wstring_view value) {
+    std::wstring paper;
+    paper.reserve(value.size());
+    for (auto unit : value) {
         if (!unit) break;
         paper.push_back(unit < L' ' && unit != L'\r' && unit != L'\n' && unit != L'\t' ? L' ' : unit);
+    }
+    if (!paper.empty() && paper.back() >= 0xd800 && paper.back() <= 0xdbff) paper.pop_back();
+    return paper;
+}
+inline std::wstring text_preview(std::wstring_view value, std::optional<std::wstring>& paper_override,
+                                 std::size_t paper_units = application::card_text_prefix_units) {
+    std::wstring text;
+    for (auto unit : value.substr(0, application::card_text_prefix_units)) {
+        if (!unit) break;
         if (unit <= L' ') {
             if (!text.empty() && text.back() != L' ') text.push_back(L' ');
         } else text.push_back(unit);
     }
     if (!text.empty() && text.back() >= 0xd800 && text.back() <= 0xdbff) text.pop_back();
     if (!text.empty() && text.back() == L' ') text.pop_back();
-    if (!paper.empty() && paper.back() >= 0xd800 && paper.back() <= 0xdbff) paper.pop_back();
+    auto paper = paper_preview(value.substr(0, paper_units));
     if (paper == text && !text.empty()) paper_override.reset();
     else paper_override = std::move(paper);
     return text;

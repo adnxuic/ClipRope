@@ -1,0 +1,97 @@
+{
+  "status": "accepted_with_open_checks",
+  "reviewer": "Codex",
+  "review": "Tasks/resize-paper.md",
+  "conclusion": "The enlarged Hanging and Floating sheets show the complete bilingual sample. Compact paper wraps the same paragraphs into its narrower reading area.",
+  "sources": {
+    "src/application/browse.hpp": "eaadf05399aba514fc1c4ac3253bf1181266f6c6d74654e1c51cc88447a13e76",
+    "src/host/desktop.cpp": "14a009c09cb721ea5dc5db2ac5038db2f9e453213b1e13de1d63aaf0c76c73ae",
+    "src/persistence/browse.cpp": "72188cb8d934ab4aaf6e5781f5500bd6b3ebd0ecd7f5ef7dbdf7db0d2cfa3836",
+    "src/persistence/browse.hpp": "14abfd3b8273df7b53485a8c929d07c3c82758b7f3910567cfe3353f42fec809",
+    "src/platform_win/floating.cpp": "fe65492ac6537a3c53d5911e927672ddf4663200eaeadcdec971df826e7ac4b5",
+    "src/platform_win/floating.hpp": "f9947a9a0eebfdcfc3110b8bf02e6ceb587e56521d826ae386483d2a0b0c9aed",
+    "src/platform_win/inline_editor_host.cpp": "13a88487cc79e9b2b689f2ae6bb55db8f72f0776af7e3f0b779edb2b6d12f99e",
+    "src/platform_win/inline_editor_host.hpp": "be00899f791ec6db3293a8f863d5e7b1767879cea017a4294ce2d25ba60e743b",
+    "src/platform_win/workspace.cpp": "245eaa38b18d0fd953c2ec79df672b66574436e999e831c973034ac33a28bb92",
+    "src/platform_win/workspace.hpp": "a51d99718d5acdb16897d730db27dc8c58d8ba74fd572a242373fd931f883f27",
+    "src/presentation/card_content.hpp": "71e354101c4935a10671e3c7a45cd2a615ff158b3c2966db8b6db6404f6d49d9",
+    "src/presentation/viewport.hpp": "206f39e3d7da287d8289501be1ffb7bc2af133200f8bf1504a8066718a516142",
+    "src/rendering/card_browser.cpp": "e8d83cc2ecd97a3f51163cf8a64f4d566a246f3525f3132502309ffe42dd8660",
+    "src/rendering/card_browser.hpp": "264bf841a4f5d324aa5c8eeaa372f675fc08bdae258ebe1377eea857a27134fa",
+    "src/rendering/workspace_paint.cpp": "ab67e07b04972785e326653ac87ca2bf5d8cb4d7b8a36bd02a5ff720387b4f3e",
+    "src/rendering/workspace_paint.hpp": "ebfaad670cb4a52bc237f0c18002542abc9ef789450f9cd2ce54345c8db3ad36"
+  },
+  "screenshots": {
+    "before": [
+      "Tasks/resize-paper-evidence/before-hanging-1x.png",
+      "Tasks/resize-paper-evidence/before-hanging-2x.png",
+      "Tasks/resize-paper-evidence/before-floating-1x.png",
+      "Tasks/resize-paper-evidence/before-floating-2x.png"
+    ],
+    "after": [
+      "Tasks/resize-paper-evidence/after-hanging-1x.png",
+      "Tasks/resize-paper-evidence/after-hanging-2x.png",
+      "Tasks/resize-paper-evidence/after-floating-1x.png",
+      "Tasks/resize-paper-evidence/after-floating-2x.png",
+      "Tasks/resize-paper-evidence/after-overview-compact-2x.png"
+    ]
+  },
+  "checks": [
+    "Reviewed the Production Release captures at 120 DPI on a private Windows desktop.",
+    "Compared normal and enlarged paper from the same saved bilingual snapshot on both surfaces.",
+    "Observed the reopened workspace and regular and compact overview."
+  ],
+  "checklist": {
+    "shared_components": {
+      "status": "passed",
+      "evidence": "WorkspacePaint uses the existing DirectWrite fonts, DIP insets, paper material and overflow fade."
+    },
+    "control_states": {
+      "status": "not_applicable",
+      "evidence": "Only the paper body text changes. The controls, focus and hit regions use their existing implementation."
+    },
+    "edge_states": {
+      "status": "passed",
+      "evidence": "The 1x and compact frames show clipped overflow at the bottom. The 2x frames show the final sentence."
+    },
+    "input": {
+      "status": "passed",
+      "evidence": "The review covers pointer resizing in both directions, Escape and return to the original geometry. Physical IME is recorded separately."
+    },
+    "accessibility": {
+      "status": "not_applicable",
+      "evidence": "The change affects painted text. It creates no accessible controls and uses the existing native field for editing."
+    },
+    "localization_layout": {
+      "status": "passed",
+      "evidence": "The Chinese paragraph and English sentences fit at 2x. Compact overview rewraps the same text at the same font size."
+    },
+    "failure": {
+      "status": "passed",
+      "evidence": "Prefix application checks entry and snapshot identity. The linked review records the storage and editor failure scenarios."
+    },
+    "resources": {
+      "status": "passed",
+      "evidence": "Only a visible unfinished line requests another read. The retained layout cache has both an entry limit and a text-unit budget. GDI/USER observations are in the review."
+    },
+    "visual_review": {
+      "status": "passed",
+      "evidence": "At 2x the old paper stopped at “meeting tim”. Both updated forms show the Chinese paragraph and the complete evening plan."
+    },
+    "performance": {
+      "status": "passed",
+      "evidence": "The private desktop fixture timed initial and tray-reopened Production surfaces. The review records the timing method and individual observations."
+    },
+    "physical": {
+      "status": "open",
+      "evidence": "Repeat on an unlocked mixed-DPI desktop with Windows high contrast, an IME and a screen reader. Complete the remaining theme and DPI matrix there."
+    },
+    "automation": {
+      "status": "passed",
+      "evidence": "The production source scanner passed. The linked review lists the separate rendering, storage and mandatory regression results."
+    }
+  },
+  "open_checks": [
+    "Physical mixed-DPI transitions, high contrast, keyboard/IME, screen reader and remaining theme/DPI combinations."
+  ]
+}

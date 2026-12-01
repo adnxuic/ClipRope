@@ -7,11 +7,15 @@ namespace cliprope::persistence {
 class Database;
 class HistoryStore;
 enum class FileListExtent { prefix, full };
+struct TextSlice {
+    std::wstring value;
+    bool has_more{};
+};
 struct StoredCard {
     domain::Entry entry;
     application::CardStyle style;
     domain::CardScale scale;
-    std::optional<std::wstring> text;
+    std::optional<TextSlice> text;
     bool text_unavailable{}, partial{}, damaged{}, hover_resolution{}, image_file_previews{};
     domain::PathKind path_kind{};
     std::vector<std::pair<unsigned, std::string>> formats;
@@ -32,9 +36,12 @@ public:
     std::vector<domain::Rope> ropes(std::size_t offset, std::size_t limit);
     std::optional<std::size_t> rope_position(std::string_view id);
 
-    StoredCard summary(std::string_view entry_id, FileListExtent extent = FileListExtent::prefix);
+    StoredCard summary(std::string_view entry_id, FileListExtent extent = FileListExtent::prefix,
+                       std::size_t text_units = application::card_text_prefix_units);
     std::vector<StoredCard> page(std::string_view rope_id, size_t offset, size_t count,
-                                 FileListExtent extent = FileListExtent::prefix, PageReadStats* stats = nullptr);
+                                 FileListExtent extent = FileListExtent::prefix, PageReadStats* stats = nullptr,
+                                 std::size_t text_units = application::card_text_prefix_units);
+    std::optional<TextSlice> paper_tail(const domain::Entry&, std::size_t offset_units, std::size_t units);
     std::vector<unsigned char> file_list(std::string_view hash);
     domain::PathKind saved_path_kind(const domain::Entry&);
     std::size_t count(std::string_view rope_id);

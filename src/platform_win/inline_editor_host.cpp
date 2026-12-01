@@ -285,7 +285,8 @@ void InlineEditorHost::finish(const application::CardSummary* saved) {
     ShowWindow(host_, SW_HIDE);
     if (ended) ended(saved);
     preview_.reset();
-    submitted_.clear();
+    submitted_.reset();
+    more_paper_requested_ = false;
     draft_ = {};
     entry_ = {};
     write_ = {};
@@ -340,15 +341,18 @@ void InlineEditorHost::save(std::function<void()> after) {
         SendMessageW(field_, EM_GETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&saved_scroll_));
         application::CardSummary next;
         next.entry = entry_;
+        // The submitted text has no saved snapshot until the write commits.
+        next.entry.snapshot_id.clear();
         next.style = style_;
-        next.text = presentation::text_preview(text, next.paper_text);
+        next.text = presentation::text_preview(text, next.paper_text, application::paper_text_chunk_units);
+        next.paper_has_more = text.size() > application::paper_text_chunk_units;
         presentation::CardCapabilities formats(false);
         formats.retain(presentation::CardFormat::text);
         formats.apply(next);
         presentation::localize_card(next, ui_localization());
         next.menu = application::CardMenuKind::text;
         preview_ = std::move(next);
-        submitted_ = std::move(text);
+        submitted_ = std::make_shared<const std::wstring>(std::move(text));
         if (!SetTimer(host_, 1, 16, nullptr)) throw std::runtime_error("Could not schedule edit completion");
         SendMessageW(field_, EM_SETREADONLY, TRUE, 0);
         phase_ = Phase::present_save;
@@ -358,12 +362,31 @@ void InlineEditorHost::save(std::function<void()> after) {
         restore(tr(TextKey::error_editor_save));
     }
 }
+bool InlineEditorHost::request_paper(const application::CardSummary& card) {
+    if (!owner_ || card.entry.id != entry_.id) return false;
+    if (phase_ == Phase::present_cancel) waiting_for_saved_paper_ = true;
+    if (!preview_ || !card.entry.snapshot_id.empty()) return false;
+    more_paper_requested_ = preview_->paper_has_more;
+    return true;
+}
+void InlineEditorHost::extend_preview() {
+    const auto units = std::max(application::paper_text_chunk_units, preview_->paper_body().size()) * 2;
+    presentation::text_preview(*submitted_, preview_->paper_text, units);
+    preview_->paper_has_more = submitted_->size() > units;
+    more_paper_requested_ = false;
+}
 void InlineEditorHost::handoff() {
     // The native inset still covers the owner's last (cut-out) frame.
     bool presented{};
-    try { presented = present_(); }
+    try {
+        do {
+            presented = waiting_for_saved_paper_ = false;
+            if (more_paper_requested_) extend_preview();
+            presented = present_();
+        } while (presented && more_paper_requested_);
+    }
     catch (const std::exception&) { /* A lost target can recover on the next timer tick. */ }
-    if (!presented) {
+    if (!presented || waiting_for_saved_paper_) {
         if (GetTickCount64() >= presentation_deadline_)
             restore(tr(phase_ == Phase::present_cancel ? TextKey::error_editor_close : TextKey::error_editor_save));
         return;
@@ -372,7 +395,7 @@ void InlineEditorHost::handoff() {
     if (phase_ == Phase::present_cancel) { finish(nullptr); return; }
     phase_ = Phase::writing;
     try {
-        auto launch = [this, draft = draft_, write = write_, text = std::make_shared<std::wstring>(std::move(submitted_))] {
+        auto launch = [this, draft = draft_, write = write_, text = submitted_] {
             try {
                 jobs_.push_back({draft, {}});
                 jobs_.back().result = std::async(std::launch::async, [draft, write, text] {
@@ -394,6 +417,8 @@ void InlineEditorHost::restore(UiText message) {
     const bool restore_selection = phase_ != Phase::present_cancel;
     phase_ = Phase::editing;
     preview_.reset();
+    submitted_.reset();
+    more_paper_requested_ = false;
     after_ = {};
     SendMessageW(field_, EM_SETREADONLY, FALSE, 0);
     notice(message);
@@ -429,8 +454,15 @@ void InlineEditorHost::complete(bool wait) {
             if (changed) {
                 preview_->entry.snapshot_id = snapshot;
                 ++preview_->entry.revision;
+            } else {
+                // Rich Edit returns CRLF even when the equivalent saved text used LF.
+                // Reuse the visible prefix with the original offsets and snapshot.
+                const auto units = preview_->paper_has_more ? preview_->paper_body().size() : draft_->text.size();
+                preview_->entry.snapshot_id = entry_.snapshot_id;
+                presentation::text_preview(draft_->text, preview_->paper_text, units);
+                preview_->paper_has_more = draft_->text.size() > units;
             }
-            finish(changed ? &*preview_ : nullptr);
+            finish(&*preview_);
         }
         if (changed && committed) committed(*job.session, snapshot);
     }
@@ -507,7 +539,13 @@ LRESULT CALLBACK InlineEditorHost::proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     case WM_TIMER:
         if (w == 1) {
             if (self->phase_ == Phase::present_save || self->phase_ == Phase::present_cancel) self->handoff();
-            try { self->complete(false); }
+            try {
+                if (self->phase_ == Phase::writing && self->more_paper_requested_) {
+                    self->extend_preview();
+                    InvalidateRect(self->owner_, nullptr, FALSE);
+                }
+                self->complete(false);
+            }
             catch (const std::exception&) { if (self->command_failed) self->command_failed(); }
             return 0;
         }

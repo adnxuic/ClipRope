@@ -34,6 +34,7 @@ public:
     void drain();
     bool previewing() const { return phase_ != Phase::editing; }
     const application::CardSummary* preview() const { return preview_ ? &*preview_ : nullptr; }
+    bool request_paper(const application::CardSummary& card);
     bool translate(const MSG& message);
     void wheel(WPARAM w);
     std::function<void()> binding_changed;
@@ -48,6 +49,7 @@ public:
 private:
     enum class Phase { editing, present_save, present_cancel, writing };
     void handoff();
+    void extend_preview();
     void finish(const application::CardSummary* saved);
     void complete(bool wait);
     void restore(UiText message);
@@ -70,7 +72,8 @@ private:
     std::shared_ptr<const application::TextDraft> draft_;
     domain::Entry entry_;
     std::optional<application::CardSummary> preview_;
-    std::wstring submitted_;
+    std::shared_ptr<const std::wstring> submitted_;
+    bool more_paper_requested_{}, waiting_for_saved_paper_{};
     struct Job {
         std::shared_ptr<const application::TextDraft> session;
         std::future<domain::Id> result;

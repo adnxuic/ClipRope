@@ -48,6 +48,7 @@ struct WorkspaceActions {
     std::function<void(const domain::Id &, const domain::Id &, const domain::Id &, DropCompleted)> reorder_rope;
     std::function<WorkspaceCommand(domain::Rope, POINT, WorkspaceMenuState)> rope_menu;
     std::function<void(const domain::Id &, const domain::Id &, bool copy, std::size_t index, DropCompleted)> transfer;
+    std::function<void(const application::CardSummary&)> request_paper;
 };
 
 class Workspace final {
@@ -67,6 +68,7 @@ class Workspace final {
     bool reveal_match(const application::SearchHit& hit);
     application::FindScope find_scope() const;
     void preview_changed(const application::PreviewChanges& changes);
+    void update_paper(const application::CardSummary& extended);
     void repaint_colors(); // Render overrides only; no viewport reload or anchor persistence.
     void refresh(); // A committed change on the current rope.
     void retranslate(); // Labels only: preserve gestures, drafts and viewport anchors.

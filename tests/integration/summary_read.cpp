@@ -16,6 +16,14 @@ using cliprope::rendering::CardBrowser;
 static_assert(!std::is_base_of_v<Browser, CardBrowser>);
 static_assert(!SavesAnchor<Browser> && !SavesPathKind<Browser> && !ConfirmsMenu<Browser>);
 static_assert(!SavesAnchor<CardBrowser> && !SavesPathKind<CardBrowser> && !ConfirmsMenu<CardBrowser>);
+
+cliprope::domain::Snapshot text_snapshot(const std::wstring& text) {
+    cliprope::domain::Format format;
+    format.standard_id = CF_UNICODETEXT;
+    format.bytes.resize((text.size() + 1) * sizeof(wchar_t));
+    std::memcpy(format.bytes.data(), text.c_str(), format.bytes.size());
+    return {{std::move(format)}};
+}
 }
 
 int main() {
@@ -28,16 +36,28 @@ int main() {
         rendering::CardBrowser reader(records);
         const auto rope = store.active_rope();
         std::wstring text = L"First\r\nfield \u03a9 " + std::wstring(5000, L'Z');
-        domain::Format format;
-        format.standard_id = CF_UNICODETEXT;
-        format.bytes.resize((text.size() + 1) * sizeof(wchar_t));
-        std::memcpy(format.bytes.data(), text.c_str(), format.bytes.size());
-        domain::Snapshot sample{{format}};
+        constexpr auto chunk = application::paper_text_chunk_units;
+        text.replace(chunk - 1, 2, L"\U0001F642");
+        domain::Snapshot sample = text_snapshot(text);
         const auto older = store.admit(rope, sample);
         const auto head = store.admit(rope, sample);
         auto page = reader.page(rope, 1, 1);
         require(page.size() == 1 && page[0].entry.id == older && page[0].text.starts_with(L"First field \u03a9 ") &&
                 page[0].text.size() <= 128, "Large external Unicode preview was not bounded and normalized");
+        persistence::PageReadStats reads;
+        auto visible = reader.page(rope, 1, 1, true, rendering::preview_width, &reads).at(0);
+        auto original = visible;
+        require(reads.prefix_bytes == 2 * chunk && visible.paper_has_more &&
+                visible.paper_body() == text.substr(0, chunk - 1) && visible.text == page[0].text &&
+                reader.menu_summary(older).paper_body().size() <= application::card_text_prefix_units,
+                "Paper, tray or menu used the wrong text extent or split a surrogate pair");
+        require(reader.extend_paper(visible, chunk + 1) && visible.paper_has_more &&
+                visible.paper_body() == text.substr(0, visible.paper_body().size()) &&
+                visible.paper_body().size() > chunk && original.extend_paper(visible) &&
+                !original.extend_paper(visible), "External paper did not grow across its UTF-16 chunk boundary");
+        require(reader.extend_paper(visible, text.size() + 1) && !visible.paper_has_more &&
+                visible.paper_body() == text && visible.text == page[0].text &&
+                !reader.extend_paper(visible, text.size() + 10), "Paper did not stop at the real end of the text");
         store.save_anchor(rope, {older, 23.5});
         require(records.position(rope, older) == 1 && records.load_anchor(rope).offset == 23.5,
                 "Saved anchor did not match the displayed order");
@@ -79,7 +99,33 @@ int main() {
                 "Unified information lost format outcomes or changed the entry");
         store.erase(outcomes);
         history_fixture::rejects([&] { records.card_details(current); }, "Deleted card returned stale information");
-        std::cout << "External text prefix, stable pages and offset anchor verified\n";
+
+        const std::wstring url = L"https://example.com/" + std::wstring(1500, L'a');
+        const auto link = store.admit(rope, text_snapshot(url));
+        auto inline_card = reader.summary(link, true);
+        const auto first = inline_card;
+        require(inline_card.kind == application::CardKind::link && inline_card.paper_has_more &&
+                reader.extend_paper(inline_card, chunk + 1) && !inline_card.paper_has_more &&
+                inline_card.paper_body() == url && inline_card.text.size() == application::card_text_prefix_units,
+                "Inline URL lost its full address or expanded the menu label");
+        const std::wstring indented = std::wstring(150, L' ') + L"\t\u4e2d\u6587\r\n  Next line" + std::wstring(1000, L'X');
+        store.save_text(link, first.entry.revision, indented);
+        auto edited = presentation::english_card(reader.summary(link, true));
+        auto stale = first;
+        require(!reader.extend_paper(stale, chunk + 1) && stale.paper_body() == first.paper_body() &&
+                edited.paper_has_more && !edited.extend_paper(inline_card) &&
+                reader.extend_paper(edited, chunk + 1) && edited.paper_body() == indented && !edited.paper_has_more,
+                "Edited snapshot reused a stale tail or lost indentation beyond the label prefix");
+        auto offline = reader.summary(older, true);
+        const auto previous = offline.paper_body();
+        const auto blob = persistence::safe_blob_path(fixture.path, persistence::sha256(sample.formats.front().bytes));
+        const auto offline_path = fixture.path / "offline-text.blob";
+        std::filesystem::rename(blob, offline_path);
+        const bool grew_while_offline = reader.extend_paper(offline, chunk + 1);
+        std::filesystem::rename(offline_path, blob);
+        require(!grew_while_offline && offline.paper_body() == previous && reader.extend_paper(offline, chunk + 1),
+                "A missing external tail replaced readable text or prevented recovery");
+        std::cout << "Bounded labels, expandable Unicode paper, stable pages and offset anchor verified\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

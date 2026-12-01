@@ -34,6 +34,7 @@ struct PaintedRow {
     float top;
     presentation::InsertionPreview preview{};
 };
+using PaperRequest = std::function<void(const application::CardSummary&)>;
 // Transient pointer and animation state for one workspace frame.
 struct Feedback {
     std::size_t rope_count = 1;
@@ -46,6 +47,7 @@ struct Feedback {
     const application::SearchHit* find_hit{};
     unsigned match_color = application::Appearance{}.match_rgb();
     const presentation::ColorPreview* colors{};
+    PaperRequest request_paper;
 };
 enum class FloatingControl { none, body, pencil, restore, close };
 // A Floating sheet's Return pill starts 8 DIP from the left and 7 DIP from the
@@ -117,9 +119,11 @@ class WorkspacePaint final {
     bool draw(HDC dc, RECT bounds, UINT dpi, std::span<const PaintedRow> rows, const Feedback &feedback);
     bool draw_carried(HDC dc, RECT bounds, UINT dpi, const application::CardSummary &card,
                       const domain::Rope &rope, std::size_t index, const presentation::ImageCardLayout& geometry,
-                      presentation::CardFrame frame, const presentation::ColorPreview* colors = nullptr);
+                      presentation::CardFrame frame, const presentation::ColorPreview* colors = nullptr,
+                      const PaperRequest& request_paper = {});
     bool draw_floating(HDC dc, RECT bounds, UINT dpi, const application::CardSummary &card,
-                       FloatingControl hover = FloatingControl::none, bool editing = false, const presentation::ColorPreview* colors = nullptr);
+                       FloatingControl hover = FloatingControl::none, bool editing = false,
+                       const presentation::ColorPreview* colors = nullptr, const PaperRequest& request_paper = {});
 
   private:
     WorkspacePaint();

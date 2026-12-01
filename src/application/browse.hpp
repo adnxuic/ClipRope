@@ -6,6 +6,7 @@
 
 namespace cliprope::application {
 inline constexpr std::size_t card_text_prefix_units = 128;
+inline constexpr std::size_t paper_text_chunk_units = 1024;
 struct CardStyle {
     double font_size=14;
     bool bold=false;
@@ -50,13 +51,30 @@ struct CardSummary {
     std::string_view preview_key() const { return file_list_hash.empty() ? pixel_blob_id : file_list_hash; }
     domain::ImageMetadata source;
     domain::ImagePreferences image_preferences;
-    // When whitespace differs from the single-line menu label, preserve it on paper.
+    // Paper preserves line breaks and can grow beyond the single-line menu label.
     std::optional<std::wstring> paper_text;
+    bool paper_has_more{};
+    const std::wstring& paper_body() const { return paper_text ? *paper_text : text; }
+
+    bool extend_paper(const CardSummary& extended) {
+        if (!paper_has_more || entry.id != extended.entry.id || entry.snapshot_id != extended.entry.snapshot_id)
+            return false;
+        const auto old_size = paper_body().size(), new_size = extended.paper_body().size();
+        if (new_size < old_size || (new_size == old_size && extended.paper_has_more)) return false;
+        paper_text = extended.paper_text;
+        paper_has_more = extended.paper_has_more;
+        return true;
+    }
 
     domain::CardScale scale;
 
     void accept_text_edit(const CardSummary& saved) {
-        if (entry.id != saved.entry.id || entry.revision >= saved.entry.revision) return;
+        if (entry.id != saved.entry.id) return;
+        if (entry.revision == saved.entry.revision) {
+            extend_paper(saved);
+            return;
+        }
+        if (entry.revision > saved.entry.revision) return;
         auto placement = entry;
         placement.snapshot_id = saved.entry.snapshot_id;
         placement.revision = saved.entry.revision;

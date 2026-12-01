@@ -14,6 +14,7 @@ public:
                                               persistence::PageReadStats* stats = nullptr);
     enum class PathLookup { cached_preview, inspect_for_menu };
     application::CardSummary menu_summary(std::string_view id);
+    bool extend_paper(application::CardSummary&, std::size_t minimum_units);
     void inspect_path_kind(application::CardSummary&, PathLookup);
     std::wstring information(const application::CardSummary&);
     std::wstring manifest(std::string_view entry_id);

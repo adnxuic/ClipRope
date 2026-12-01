@@ -158,6 +158,7 @@ struct WorkspacePaint::Device {
         std::uint64_t used{};
     };
     std::map<TextKey, CachedText> texts;
+    std::size_t cached_text_units{};
     struct BitmapPreview {
         std::weak_ptr<const domain::ImagePreview> pixels;
         ComPtr<ID2D1Bitmap> bitmap;
@@ -175,6 +176,7 @@ struct WorkspacePaint::Device {
         UINT dpi;
         ComPtr<ID2D1Bitmap> bitmap;
         std::uint64_t used;
+        bool needs_paper;
     };
     std::map<domain::Id, CardFace> faces;
     std::size_t face_bytes = 0;
@@ -582,10 +584,15 @@ struct WorkspacePaint::Device {
         TextKey key{format, std::wstring(s), w, h, size, bold};
         auto it = texts.find(key);
         if (it == texts.end()) {
-            if (texts.size() >= 256)
-                texts.erase(std::min_element(texts.begin(), texts.end(), [](const auto &a, const auto &b) {
+            // Resizing can produce many geometries for the same long prefix.
+            constexpr std::size_t text_budget = 256 * 1024;
+            while (!texts.empty() && (texts.size() >= 256 || cached_text_units + s.size() > text_budget)) {
+                auto oldest = std::min_element(texts.begin(), texts.end(), [](const auto &a, const auto &b) {
                     return a.second.used < b.second.used;
-                }));
+                });
+                cached_text_units -= std::get<1>(oldest->first).size();
+                texts.erase(oldest);
+            }
             ComPtr<IDWriteTextLayout> created;
             const auto length = static_cast<UINT32>(s.size());
             check(write->CreateTextLayout(s.data(), length, format, w, h, &created));
@@ -599,6 +606,7 @@ struct WorkspacePaint::Device {
                 check(created->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, 1.3f * size, 1.04f * size));
             }
             it = texts.emplace(std::move(key), CachedText{std::move(created), 0}).first;
+            cached_text_units += s.size();
         }
         it->second.used = ++tick;
         return it->second.layout.Get();
@@ -894,11 +902,11 @@ struct WorkspacePaint::Device {
     }
     void find_text(IDWriteTextFormat* format, std::wstring_view value, D2D1_RECT_F area, unsigned rgb, float size,
                    bool bold, std::wstring_view term, const application::SearchHit* hit = nullptr,
-                   bool context = false) {
+                   bool context = false, IDWriteTextLayout* lines = nullptr) {
         if (area.right <= area.left || area.bottom <= area.top || term.empty()) return;
         const float w = area.right - area.left, h = area.bottom - area.top;
         auto make = [&](auto str) { return layout(format, str, w, h, size, bold); };
-        IDWriteTextLayout* lines = value.empty() ? nullptr : make(value);
+        if (!lines && !value.empty()) lines = make(value);
         size_t selected = std::wstring_view::npos;
         if (hit) {
             auto fits = [&](size_t start) {
@@ -947,19 +955,30 @@ struct WorkspacePaint::Device {
         target->DrawTextLayout(Point2F(area.left, area.top), lines, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         target->PopAxisAlignedClip();
     }
-    void body_text(IDWriteTextFormat *format, std::wstring_view s, D2D1_RECT_F area, unsigned rgb, float size,
-                   bool bold, unsigned paper) {
-        if (s.empty() || area.bottom - area.top < 4)
-            return;
+    bool body_text(IDWriteTextFormat *format, std::wstring_view s, D2D1_RECT_F area, unsigned rgb, float size,
+                   bool bold, unsigned paper, bool has_more = false, std::wstring_view term = {},
+                   const application::SearchHit* hit = nullptr) {
+        const float height = area.bottom - area.top;
+        if (height < 4 || area.right <= area.left) return false;
+        if (s.empty()) {
+            if (hit) find_text(format, s, area, rgb, size, bold, term, hit);
+            return has_more;
+        }
         auto *l = layout(format, s, area.right - area.left, area.bottom - area.top, size, bold);
-        ink(rgb);
-        target->DrawTextLayout(Point2F(area.left, area.top), l, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
         DWRITE_TEXT_METRICS m{};
         check(l->GetMetrics(&m));
-        if (m.height > area.bottom - area.top + 0.5f) {
-            const float band = std::min(18.f, 1.1f * size);
-            fade(RectF(area.left - 1, area.bottom - band, area.right + 1, area.bottom + 1), paper, 0, 1);
+        if (!term.empty()) {
+            find_text(format, s, area, rgb, size, bold, term, hit, false, l);
+        } else {
+            ink(rgb);
+            target->DrawTextLayout(Point2F(area.left, area.top), l, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            if (m.height > height + 0.5f) {
+                const float band = std::min(18.f, 1.1f * size);
+                fade(RectF(area.left - 1, area.bottom - band, area.right + 1, area.bottom + 1), paper, 0, 1);
+            }
         }
+        // More input can still change the last wrapped line while any of it is visible.
+        return has_more && m.height - 1.3f * size < height;
     }
     void document(float cx, float top, std::wstring_view file) {
         const float w = 32, h = 40, l = cx - w / 2, fold = 9;
@@ -1043,7 +1062,7 @@ struct WorkspacePaint::Device {
         icon(kind, RectF(cx - 12, cy - 12, cx + 12, cy + 12), rgb, 1.5f);
         text(message, note.Get(), RectF(area.left, cy + 18, area.right, cy + 38), rgb);
     }
-    void content(const application::CardSummary &card, D2D1_RECT_F area, unsigned paper, std::wstring_view term = {}, const application::SearchHit* hit = nullptr) {
+    bool content(const application::CardSummary &card, D2D1_RECT_F area, unsigned paper, std::wstring_view term = {}, const application::SearchHit* hit = nullptr) {
         const float size = static_cast<float>(std::clamp(card.style.font_size, 6.0, 96.0));
         const auto kind = card.image_primary ? CardKind::image : card.kind;
         switch (kind) {
@@ -1068,21 +1087,21 @@ struct WorkspacePaint::Device {
             if (!state.empty())
                 text(state, caption.Get(),
                      RectF(area.left, bottom, area.right, area.bottom), skin::warning);
-            return;
+            return false;
         }
         case CardKind::unavailable:
             notice(CardKind::unavailable, strings().tr(localization::TextKey::card_unavailable), area, skin::warning);
-            return;
+            return false;
         case CardKind::rich:
             notice(CardKind::rich, strings().tr(localization::TextKey::card_formatted), area, skin::muted);
-            return;
+            return false;
         case CardKind::link: {
-            const auto host_name = presentation::link_host(card.text);
+            const auto& address = card.paper_body();
+            const auto host_name = presentation::link_host(address);
             const auto split = std::min(area.bottom, area.top + size * 1.5f);
             if (hit && split + 3 + size * 1.3f > area.bottom) {
-                find_text(url.Get(), card.text, area, card.style.ink_rgb(), std::min(size, 16.f), card.style.bold,
-                          term, hit);
-                return;
+                return body_text(url.Get(), address, area, card.style.ink_rgb(), std::min(size, 16.f),
+                                 card.style.bold, paper, card.paper_has_more, term, hit);
             }
             if (!term.empty())
                 find_text(host.Get(), host_name, RectF(area.left, area.top, area.right, split), card.style.ink_rgb(),
@@ -1090,13 +1109,8 @@ struct WorkspacePaint::Device {
             else
                 body_text(host.Get(), host_name, RectF(area.left, area.top, area.right, split), card.style.ink_rgb(),
                           size, card.style.bold, paper);
-            if (split + 3 < area.bottom && !term.empty())
-                find_text(url.Get(),card.text,RectF(area.left,split+3,area.right,area.bottom),
-                          card.style.ink_rgb(),size,card.style.bold,term,hit);
-            else if (split + 3 < area.bottom)
-                body_text(url.Get(), card.text, RectF(area.left, split + 3, area.right, area.bottom),
-                          card.style.ink_rgb(), size, card.style.bold, paper);
-            return;
+            return body_text(url.Get(), address, RectF(area.left, split + 3, area.right, area.bottom),
+                             card.style.ink_rgb(), size, card.style.bold, paper, card.paper_has_more, term, hit);
         }
         case CardKind::image:
         case CardKind::text:
@@ -1110,21 +1124,15 @@ struct WorkspacePaint::Device {
                 const float cx = (area.left + area.right) / 2, cy = (area.top + area.bottom) / 2;
                 icon(CardKind::image, RectF(cx - 15, cy - 15, cx + 15, cy + 15), skin::faint, 1.4f);
             }
-            return;
+            return false;
         }
         if (bitmap) {
             const float split = area.top + (area.bottom - area.top) * 0.58f;
             picture(bitmap, *card.thumbnail, RectF(area.left, area.top, area.right, split));
             area.top = split + 6;
         }
-        const auto& paper_text = card.paper_text ? *card.paper_text : card.text;
-        if (!term.empty()) {
-            find_text(body.Get(),paper_text,area,
-                      card.style.ink_rgb(),size,card.style.bold,term,hit);
-            return;
-        }
-        body_text(body.Get(), paper_text, area,
-                  card.style.ink_rgb(), size, card.style.bold, paper);
+        return body_text(body.Get(), card.paper_body(), area, card.style.ink_rgb(), size, card.style.bold,
+                         paper, card.paper_has_more, term, hit);
     }
     void status(const application::CardSummary &card, D2D1_POINT_2F at) {
         if (card.status == CardStatus::complete)
@@ -1199,11 +1207,11 @@ struct WorkspacePaint::Device {
         stroke(hook_back.Get(), skin::steel_light, 0.8f, 0.6f);
     }
     static auto face_inputs(const application::CardSummary &c) {
-        return std::tie(c.entry.snapshot_id, c.text, c.paper_text, c.generated_text, c.empty_text, c.text_unavailable,
+        return std::tie(c.entry.snapshot_id, c.text, c.paper_text, c.paper_has_more, c.generated_text, c.empty_text, c.text_unavailable,
                         c.formats, c.capabilities, c.style, c.image_primary, c.kind, c.status,
                         c.location, c.items, c.more_items, c.file_preview, c.availability, c.source, c.image_preferences);
     }
-    void moving_face(const application::CardSummary &card, const domain::Rope &rope, std::size_t index,
+    bool moving_face(const application::CardSummary &card, const domain::Rope &rope, std::size_t index,
                      const ImageCardLayout& g, UINT dpi, const Placement &placement) {
         const auto bounds = RectF(-g.width / 2 - 12, Hanging::hook_top - 2, g.width / 2 + 12,
                                   g.bottom + 14);
@@ -1226,9 +1234,10 @@ struct WorkspacePaint::Device {
             TileDraw drawing(tile.Get());
             tile->Clear(ColorF(0, 0));
             target = tile.Get();
+            bool needs_paper;
             try {
                 const Placement local{Matrix3x2F::Translation(-bounds.left, -bounds.top)};
-                hanging(card, rope, index, g, local, {});
+                needs_paper = hanging(card, rope, index, g, local, {});
             } catch (...) {
                 target = dc_target.Get();
                 throw;
@@ -1242,7 +1251,7 @@ struct WorkspacePaint::Device {
             if (bytes > budget) {
                 target->SetTransform(placement.transform);
                 target->DrawBitmap(bitmap.Get(), bounds);
-                return;
+                return needs_paper;
             }
             while (!faces.empty() && face_bytes + bytes > budget) {
                 const auto oldest = std::min_element(faces.begin(), faces.end(), [](const auto &a, const auto &b) {
@@ -1251,7 +1260,7 @@ struct WorkspacePaint::Device {
                 face_bytes -= bytes_of(oldest->second.bitmap.Get());
                 faces.erase(oldest);
             }
-            CardFace face{card, card.thumbnail, index, rope.capacity, g, dpi, std::move(bitmap), 0};
+            CardFace face{card, card.thumbnail, index, rope.capacity, g, dpi, std::move(bitmap), 0, needs_paper};
             face.summary.thumbnail.reset();
             it = faces.emplace(card.entry.id, std::move(face)).first;
             face_bytes += bytes;
@@ -1259,8 +1268,9 @@ struct WorkspacePaint::Device {
         it->second.used = ++tick;
         target->SetTransform(placement.transform);
         target->DrawBitmap(it->second.bitmap.Get(), bounds);
+        return it->second.needs_paper;
     }
-    void hanging(const application::CardSummary &source, const domain::Rope &rope, std::size_t index,
+    bool hanging(const application::CardSummary &source, const domain::Rope &rope, std::size_t index,
                  const ImageCardLayout &g, const Placement &p, const Feedback &feedback) {
         presentation::PreviewCard preview(source, feedback.colors);
         const auto &card = preview.get();
@@ -1282,6 +1292,7 @@ struct WorkspacePaint::Device {
                     feedback.editing==hit->entry || feedback.edit_preview==&card)) hit=nullptr;
         const bool hidden_field=hit && (hit->field!=application::SearchField::body ||
             card.image_primary || (card.kind!=CardKind::text && card.kind!=CardKind::link));
+        bool needs_paper = false;
         if (g.adaptive) {
             const auto opacity = static_cast<float>(std::clamp(card.style.opacity, 0., 1.));
             if (opacity > 0) {
@@ -1293,8 +1304,8 @@ struct WorkspacePaint::Device {
                 if (opacity < 1) target->PopLayer();
             }
         } else
-            paper_sheet(card, g, p, feedback.editing == card.entry.id, feedback.find_term,
-                        hidden_field ? nullptr : hit);
+            needs_paper = paper_sheet(card, g, p, feedback.editing == card.entry.id, feedback.find_term,
+                                      hidden_field ? nullptr : hit);
         if (hit) {
             const auto r = RectF(-g.body_width / 2, g.top, g.body_width / 2, g.bottom);
             ink(0x97683f);
@@ -1312,6 +1323,7 @@ struct WorkspacePaint::Device {
         if ((p.hovered || hidden) && feedback.editing != card.entry.id)
             close_mark(Point2F(g.adaptive ? g.width / 2 - 38 : g.width / 2 - Hanging::close_size / 2, g.adaptive ? g.bar_bottom - 12 : Hanging::paper_top + 15), true,
                        p.hovered && feedback.hover_close, paper_color(card.style.background_color));
+        return needs_paper;
     }
     void resolution(const application::CardSummary& card, D2D1_RECT_F image) {
         if (!card.hover_resolution || !card.source.width || !card.source.height) return;
@@ -1351,13 +1363,13 @@ struct WorkspacePaint::Device {
         ink(skin::paper_edge, 0.3f);
         target->DrawRectangle(r, brush.Get(), 0.8f);
     }
-    void paper_sheet(const application::CardSummary &card, const ImageCardLayout& geometry, const Placement &p, bool editing, std::wstring_view term = {}, const application::SearchHit* hit = nullptr) {
+    bool paper_sheet(const application::CardSummary &card, const ImageCardLayout& geometry, const Placement &p, bool editing, std::wstring_view term = {}, const application::SearchHit* hit = nullptr) {
         const float w = geometry.width, x0 = -w / 2, x1 = w / 2;
         const float top = geometry.top - Hanging::paper_tuck, bottom = geometry.bottom;
         const auto paper = paper_color(card.style.background_color);
         const auto opacity = editing && card.style.opacity == 0 ? 1.f : static_cast<float>(std::clamp(card.style.opacity, 0.0, 1.0));
         if (opacity <= 0)
-            return;
+            return false;
         const bool layer = opacity < 1;
         if (layer)
             target->PushLayer(D2D1::LayerParameters(RectF(x0 - 12, top - 2, x1 + 12, bottom + 14), nullptr,
@@ -1378,7 +1390,7 @@ struct WorkspacePaint::Device {
         const auto area = RectF(x0 + TextInset::side, Hanging::paper_top + TextInset::hanging_top, x1 - TextInset::side, bottom - TextInset::hanging_bottom);
         target->PushAxisAlignedClip(RectF(x0 + 2, Hanging::paper_top, x1 - 2, bottom - 2),
                                     D2D1_ANTIALIAS_MODE_ALIASED);
-        if (!editing) content(card, area, paper, term, hit);
+        const bool needs_paper = !editing && content(card, area, paper, term, hit);
         if (!editing && term.empty() && p.hovered && !card.capabilities.empty() && w >= 120) {
             fade(RectF(x0 + 1, bottom - 26, x1 - 1, bottom - 1), paper, 0, 0.96f);
             text(card.capabilities, caption.Get(), RectF(x0 + 11, bottom - 20, x1 - 18, bottom - 6), skin::muted);
@@ -1387,6 +1399,7 @@ struct WorkspacePaint::Device {
         status(card, Point2F(x1 - 9, bottom - 9));
         if (layer)
             target->PopLayer();
+        return needs_paper;
     }
     void wood_bar(const application::CardSummary &card, const domain::Rope &rope, std::size_t index, const ImageCardLayout& g, bool edit_affordance) {
         auto &b = bar(g.hanger_width(), g.bar_bottom);
@@ -1440,6 +1453,7 @@ void WorkspacePaint::use_localization(const localization::LocalizationManager* m
     if (auto paint = shared_paint.lock()) {
         auto& device = *paint->device_;
         device.texts.clear();
+        device.cached_text_units = 0;
         device.faces.clear();
         device.face_bytes = 0;
         device.refresh_ui_formats();
@@ -1524,12 +1538,14 @@ bool WorkspacePaint::draw(HDC dc, RECT bounds, UINT dpi, std::span<const Painted
                                                 7, 7), d.brush.Get(), 1.6f);
         }
         for (const auto &c : cards) {
+            bool needs_paper;
             if (feedback.find_term.empty() && feedback.swing && feedback.swing->moving() && !c.placement.hovered &&
                 feedback.editing != c.card->entry.id && c.card != feedback.edit_preview &&
                 !(feedback.colors && feedback.colors->card && feedback.colors->card->entry == c.card->entry.id))
-                d.moving_face(*c.card, *row.rope, c.index, c.layout, dpi, c.placement);
+                needs_paper = d.moving_face(*c.card, *row.rope, c.index, c.layout, dpi, c.placement);
             else
-                d.hanging(*c.card, *row.rope, c.index, c.layout, c.placement, feedback);
+                needs_paper = d.hanging(*c.card, *row.rope, c.index, c.layout, c.placement, feedback);
+            if (needs_paper && feedback.request_paper) feedback.request_paper(*c.card);
         }
         d.target->SetTransform(Matrix3x2F::Identity());
     }
@@ -1538,7 +1554,8 @@ bool WorkspacePaint::draw(HDC dc, RECT bounds, UINT dpi, std::span<const Painted
 
 bool WorkspacePaint::draw_carried(HDC dc, RECT bounds, UINT dpi, const application::CardSummary &card,
                                   const domain::Rope &rope, std::size_t index, const ImageCardLayout& geometry,
-                                  presentation::CardFrame frame, const presentation::ColorPreview* colors) {
+                                  presentation::CardFrame frame, const presentation::ColorPreview* colors,
+                                  const PaperRequest& request_paper) {
     auto &d = *device_;
     auto session = d.begin(dc, bounds, dpi);
     d.target->Clear(ColorF(0, 0));
@@ -1547,7 +1564,7 @@ bool WorkspacePaint::draw_carried(HDC dc, RECT bounds, UINT dpi, const applicati
                                       Matrix3x2F::Translation(frame.hook_x, frame.rope)};
     d.hook_behind(placement);
     presentation::PreviewCard face(card, colors);
-    d.moving_face(face.get(), rope, index, geometry, dpi, placement);
+    if (d.moving_face(face.get(), rope, index, geometry, dpi, placement) && request_paper) request_paper(card);
     return session.finish();
 }
 
@@ -1582,7 +1599,8 @@ HBRUSH WorkspacePaint::editor_paper(HWND owner, UINT dpi, domain::ColorSelection
 }
 
 bool WorkspacePaint::draw_floating(HDC dc, RECT bounds, UINT dpi, const application::CardSummary &source,
-                                   FloatingControl hover, bool editing, const presentation::ColorPreview* colors) {
+                                   FloatingControl hover, bool editing, const presentation::ColorPreview* colors,
+                                   const PaperRequest& request_paper) {
     presentation::PreviewCard preview(source, colors);
     const auto &card = preview.get();
     auto &d = *device_;
@@ -1635,8 +1653,10 @@ bool WorkspacePaint::draw_floating(HDC dc, RECT bounds, UINT dpi, const applicat
     d.close_mark(Point2F(w - 19, 19), false, hover == FloatingControl::close, paper);
     if (g.adaptive) return session.finish();
     d.target->PushAxisAlignedClip(RectF(2, 40, w - 2, h - 2), D2D1_ANTIALIAS_MODE_ALIASED);
-    if (!editing) d.content(card, RectF(TextInset::side, TextInset::floating_top, w - TextInset::side, h - TextInset::floating_bottom), paper);
+    const auto area = RectF(TextInset::side, TextInset::floating_top, w - TextInset::side, h - TextInset::floating_bottom);
+    const bool needs_paper = !editing && d.content(card, area, paper);
     d.target->PopAxisAlignedClip();
+    if (needs_paper && request_paper) request_paper(source);
     d.status(card, Point2F(w - 9, h - 9));
     return session.finish();
 }

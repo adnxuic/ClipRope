@@ -57,6 +57,10 @@ class Viewport {
     void accept_text_edit(const application::CardSummary& saved) {
         for (auto& card : cards_) if (card.entry.id == saved.entry.id) { card.accept_text_edit(saved); break; }
     }
+    bool update_paper(const application::CardSummary& extended) {
+        for (auto& card : cards_) if (card.extend_paper(extended)) return true;
+        return false;
+    }
     // A proposed scroll can be checked before writing its durable anchor.
     Viewport preview_navigation() const;
     void scroll(double delta);

@@ -44,6 +44,7 @@ struct FloatingActions {
     std::function<void()> error;
     std::function<void()> cancel_paste;
     std::function<void(HWND)> lost_focus;
+    std::function<void(const application::CardSummary&)> request_paper;
 };
 
 class Floating final {
@@ -55,6 +56,7 @@ class Floating final {
     bool open(application::CardSummary card, const domain::Layout &layout, bool show_window = true);
     void show();
     void update(application::CardSummary card);
+    void update_paper(const application::CardSummary& extended);
     void edit_text(application::TextDraft draft);
     HWND window() const;
     std::uint64_t presented_frames() const;

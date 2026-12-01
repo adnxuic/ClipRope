@@ -177,6 +177,7 @@ struct Workspace::Impl {
     rendering::Feedback feedback() const {
         rendering::Feedback result;
         result.colors = actions.colors;
+        result.request_paper = actions.request_paper;
         result.rope_count = rope_count;
         result.match_color = match_color;
         result.find_term = find_term;
@@ -1749,6 +1750,17 @@ void Workspace::show(std::string rope_id) {
     if (shortcut_error && impl_->actions.shortcut_error) impl_->actions.shortcut_error(shortcut_error);
 }
 void Workspace::hide() { impl_->hide(); }
+void Workspace::update_paper(const application::CardSummary& extended) {
+    if (!impl_->shown) return;
+    bool changed = impl_->view.update_paper(extended);
+    for (auto& row : impl_->list.rows()) {
+        if (row.viewport.update_paper(extended)) changed = true;
+    }
+    if (impl_->carried_rope && impl_->carried_rope->viewport.update_paper(extended)) changed = true;
+    if (impl_->resize) impl_->resize->original.update_paper(extended);
+    if (impl_->drag.card.extend_paper(extended)) impl_->drag.repaint_colors();
+    if (changed) impl_->redraw();
+}
 void Workspace::preview_changed(const application::PreviewChanges& changes) {
     if (!impl_->shown) return;
     if (!changes.all) {

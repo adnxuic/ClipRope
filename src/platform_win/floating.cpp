@@ -511,10 +511,10 @@ struct Floating::Impl {
         if (hanging && !copy_preview)
             return paint->draw_carried(dc, bounds, GetDpiForWindow(hwnd), card, hanging->rope, hanging->index,
                                        hanging->geometry, {hanging->geometry.width / 2 + hanging->geometry.carried_padding(), 24, 0},
-                                       actions.colors);
+                                       actions.colors, actions.request_paper);
         const auto* preview = editing() ? actions.editor->preview() : nullptr;
         return paint->draw_floating(dc, bounds, GetDpiForWindow(hwnd), preview ? *preview : card, hover,
-                                    editing() && !actions.editor->previewing(), actions.colors);
+                                    editing() && !actions.editor->previewing(), actions.colors, actions.request_paper);
     }
     bool screenshot_body(const domain::Entry& entry) const {
         if (!hwnd || !IsWindowVisible(hwnd) || pressed != Part::none || dragging || hanging || copy_preview || editing() ||
@@ -804,6 +804,9 @@ void Floating::update(application::CardSummary card) {
         if (!EqualRect(&current, &next)) impl_->place(next);
     }
     InvalidateRect(impl_->hwnd, nullptr, FALSE);
+}
+void Floating::update_paper(const application::CardSummary& extended) {
+    if (impl_->hwnd && impl_->card.extend_paper(extended)) InvalidateRect(impl_->hwnd, nullptr, FALSE);
 }
 void Floating::edit_text(application::TextDraft draft) { impl_->edit_text(std::move(draft)); }
 HWND Floating::window() const { return impl_->hwnd; }

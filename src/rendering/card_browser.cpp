@@ -27,12 +27,14 @@ std::optional<CardFormat> category(unsigned id, const std::string& name) {
 } // namespace
 
 application::CardSummary CardBrowser::summary(std::string_view id, bool previews, unsigned width) {
-    auto facts = records_.summary(id, previews ? persistence::FileListExtent::full : persistence::FileListExtent::prefix);
+    auto facts = records_.summary(id, previews ? persistence::FileListExtent::full : persistence::FileListExtent::prefix,
+                                  previews ? application::paper_text_chunk_units : application::card_text_prefix_units);
     return describe(facts, previews, width, nullptr);
 }
 std::vector<application::CardSummary> CardBrowser::page(std::string_view rope, size_t offset, size_t count,
                                                         bool previews, unsigned width, persistence::PageReadStats* stats) {
-    auto rows = records_.page(rope, offset, count, previews ? persistence::FileListExtent::full : persistence::FileListExtent::prefix, stats);
+    auto rows = records_.page(rope, offset, count, previews ? persistence::FileListExtent::full : persistence::FileListExtent::prefix,
+                              stats, previews ? application::paper_text_chunk_units : application::card_text_prefix_units);
     std::vector<application::CardSummary> result;
     result.reserve(rows.size());
     for (const auto& row : rows) result.push_back(describe(row, previews, width, stats));
@@ -45,7 +47,10 @@ application::CardSummary CardBrowser::describe(const persistence::StoredCard& fa
     card.style = facts.style;
     card.scale = facts.scale;
     card.text_unavailable = facts.text_unavailable;
-    if (facts.text) card.text = presentation::text_preview(*facts.text, card.paper_text);
+    if (facts.text) {
+        card.text = presentation::text_preview(facts.text->value, card.paper_text, facts.text->value.size());
+        card.paper_has_more = facts.text->has_more;
+    }
     card.hover_resolution = facts.hover_resolution;
     card.image_file_previews = facts.image_file_previews;
     presentation::CardCapabilities formats(facts.partial);
@@ -68,6 +73,10 @@ application::CardSummary CardBrowser::describe(const persistence::StoredCard& fa
                                              1., double(std::numeric_limits<unsigned>::max())));
     card.image_preferences = image_preferences;
     presentation::classify(card, formats, file);
+    if (card.kind != application::CardKind::text && card.kind != application::CardKind::link) {
+        card.paper_text.reset();
+        card.paper_has_more = false;
+    }
     if (card.image_primary && !facts.image_hash.empty()) {
         const auto& header = facts.image_header;
         if (header.size() >= 24) {
@@ -101,7 +110,28 @@ application::CardSummary CardBrowser::describe(const persistence::StoredCard& fa
 }
 
 application::CardSummary CardBrowser::menu_summary(std::string_view id) {
-    return summary(id, true);
+    return describe(records_.summary(id, persistence::FileListExtent::full), true, preview_width, nullptr);
+}
+
+bool CardBrowser::extend_paper(application::CardSummary& card, std::size_t minimum_units) {
+    const auto already = card.paper_body().size();
+    if (!card.paper_has_more || minimum_units <= already) return false;
+    // Scale reads with the retained prefix. A split surrogate was withheld from
+    // paper and its high unit is therefore the first unit of the next slice.
+    const auto count = std::max({minimum_units - already, already, application::paper_text_chunk_units});
+    try {
+        const auto tail = records_.paper_tail(card.entry, already, count);
+        if (!tail) return false;
+        const auto suffix = presentation::paper_preview(tail->value);
+        if (suffix.empty() && tail->has_more) return false;
+        if (card.paper_text) card.paper_text->append(suffix);
+        else card.paper_text = card.text + suffix;
+        card.paper_has_more = tail->has_more;
+        return true;
+    } catch (const std::exception&) {
+        // A lost source leaves the last readable paper in place.
+        return false;
+    }
 }
 
 void CardBrowser::inspect_path_kind(application::CardSummary& card, PathLookup lookup) {

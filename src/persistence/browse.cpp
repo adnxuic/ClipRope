@@ -1,5 +1,6 @@
 #include "persistence/browse.hpp"
 #include "persistence/history_store.hpp"
+#include "persistence/manifest.hpp"
 #include "persistence/rope_read.hpp"
 #include "platform_win/file_group_paths.hpp"
 #include <algorithm>
@@ -10,56 +11,69 @@
 namespace cliprope::persistence {
 namespace fs = std::filesystem;
 namespace {
-// Only the visible summaries need a prefix. A large external text payload never
-// gets loaded in full to draw a card or populate the tray.
-constexpr int prefix_bytes = 2 * application::card_text_prefix_units;
+int text_bytes(std::size_t units) {
+    return static_cast<int>(2 * std::min(units, max_blob / 2));
+}
 constexpr std::string_view summary_columns =
-    "SELECT e.id,e.snapshot_id,e.rope_id,e.sort_key,e.revision,b.id,substr(b.inline_bytes,1,?),b.relative_path,"
+    "SELECT e.id,e.snapshot_id,e.rope_id,e.sort_key,e.revision,b.id,substr(b.inline_bytes,1,?),b.relative_path,b.size,"
     "CASE WHEN c.font_override THEN c.font_size ELSE prefs.text_font_size END,c.bold,c.text_ink,c.paper_tint,c.opacity,s.capture_status,s.path_kind,c.width_scale,c.height_scale,prefs.hover_resolution,prefs.image_file_previews "
     "FROM entries e JOIN snapshots s ON s.id=e.snapshot_id JOIN card_presentation c ON c.entry_id=e.id "
     "JOIN app_settings prefs ON prefs.id=1 LEFT JOIN blobs b ON b.id=("
     "SELECT blob_id FROM representations WHERE snapshot_id=e.snapshot_id AND standard_id=13 "
     "AND status='saved' ORDER BY ordinal LIMIT 1) ";
 
-std::wstring preview(Database& db, Statement& row, bool& unavailable, PageReadStats* stats) {
-    if (row.is_null(5)) return {};
+// Columns starting at 'first' are the immutable blob ID, inline slice, path and byte length.
+std::optional<TextSlice> read_text_slice(Database& db, Statement& row, int first, int start, int limit, PageReadStats* stats) {
+    const auto size = row.integer(first + 3);
+    if (size < 2 || size % 2 || size > static_cast<std::int64_t>(max_blob) || start > size - 2) return {};
+    const auto remaining = size - start;
+    const auto count = static_cast<std::size_t>(std::min<std::int64_t>(limit, remaining));
     std::vector<unsigned char> prefix;
-    if (row.is_null(7)) {
-        prefix = row.blob(6);
+    if (row.is_null(first + 2)) {
+        prefix = row.blob(first + 1);
     } else {
-        auto path = safe_blob_path(db.root(), row.text(5));
+        auto path = safe_blob_path(db.root(), row.text(first));
         std::ifstream stream(path, std::ios::binary);
-        if (!stream) { unavailable = true; return {}; }
-        prefix.resize(prefix_bytes);
-        stream.read(reinterpret_cast<char*>(prefix.data()), prefix.size());
-        prefix.resize(static_cast<std::size_t>(stream.gcount()));
+        if (start && !stream.seekg(start)) return {};
+        prefix.resize(count);
+        if (!stream.read(reinterpret_cast<char*>(prefix.data()), static_cast<std::streamsize>(count))) return {};
     }
+    if (prefix.size() != count) return {};
     if (stats) stats->prefix_bytes += prefix.size();
-    std::wstring units;
+    TextSlice result;
+    result.value.reserve(count / 2);
     for (std::size_t i = 1; i < prefix.size(); i += 2) {
-        units.push_back(static_cast<wchar_t>(prefix[i - 1] | (prefix[i] << 8)));
+        const auto unit = static_cast<wchar_t>(prefix[i - 1] | (prefix[i] << 8));
+        if (!unit) return result;
+        result.value.push_back(unit);
     }
-    return units;
+    // CF_UNICODETEXT includes the final NUL in its stored byte length.
+    if (static_cast<std::int64_t>(count) == remaining) return {}; // Missing terminator.
+    result.has_more = static_cast<std::int64_t>(count) < remaining - 2;
+    return result;
 }
 
-StoredCard read_summary(Database& db, Statement& row, PageReadStats* stats = nullptr) {
+StoredCard read_summary(Database& db, Statement& row, int limit, PageReadStats* stats = nullptr) {
     StoredCard result;
     result.entry.id = row.text(0);
     result.entry.snapshot_id = row.text(1);
     if (!row.is_null(2)) result.entry.rope_id = row.text(2);
     if (!row.is_null(3)) result.entry.sort_key = row.integer(3);
     result.entry.revision = row.integer(4);
-    if (!row.is_null(5)) result.text = preview(db, row, result.text_unavailable, stats);
-    result.style.font_size = row.real(8);
-    result.style.bold = row.integer(9) != 0;
-    result.style.text_color = domain::ColorSelection::decode(row.text(10));
-    result.style.background_color = domain::ColorSelection::decode(row.text(11));
-    result.style.opacity = row.real(12);
-    result.hover_resolution = row.integer(17) != 0;
-    result.image_file_previews = row.integer(18) != 0;
-    result.scale = {float(row.real(15)), float(row.real(16))};
-    result.partial = row.text(13) == "partial";
-    result.path_kind = static_cast<domain::PathKind>(row.integer(14));
+    if (!row.is_null(5)) {
+        result.text = read_text_slice(db, row, 5, 0, limit, stats);
+        result.text_unavailable = !result.text;
+    }
+    result.style.font_size = row.real(9);
+    result.style.bold = row.integer(10) != 0;
+    result.style.text_color = domain::ColorSelection::decode(row.text(11));
+    result.style.background_color = domain::ColorSelection::decode(row.text(12));
+    result.style.opacity = row.real(13);
+    result.hover_resolution = row.integer(18) != 0;
+    result.image_file_previews = row.integer(19) != 0;
+    result.scale = {float(row.real(16)), float(row.real(17))};
+    result.partial = row.text(14) == "partial";
+    result.path_kind = static_cast<domain::PathKind>(row.integer(15));
     return result;
 }
 
@@ -249,38 +263,56 @@ void read_formats(Database& db, StoredCard& card, FileListExtent extent, PageRea
 }
 } // namespace
 
-StoredCard Browser::summary(std::string_view entry_id, FileListExtent extent) {
+StoredCard Browser::summary(std::string_view entry_id, FileListExtent extent, std::size_t text_units) {
     std::lock_guard lock(db_.mutex());
     const std::string sql = std::string(summary_columns) + "WHERE e.id=?";
     Statement row(db_.handle(), sql.c_str());
-    row.bind(1, prefix_bytes);
+    const int limit = text_bytes(text_units);
+    row.bind(1, limit);
     row.bind(2, entry_id);
     if (!row.step()) throw std::out_of_range("Entry unavailable");
-    auto result = read_summary(db_, row);
+    auto result = read_summary(db_, row, limit);
     read_formats(db_, result, extent, nullptr);
     return result;
 }
 
 std::vector<StoredCard> Browser::page(std::string_view rope_id, std::size_t offset,
-                                                    std::size_t count, FileListExtent extent, PageReadStats* stats) {
+                                     std::size_t count, FileListExtent extent, PageReadStats* stats,
+                                     std::size_t text_units) {
     if (offset > static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()) || count > 256)
         throw std::invalid_argument("Invalid summary page");
     std::lock_guard lock(db_.mutex());
     const std::string sql = std::string(summary_columns) +
         "WHERE e.state='Hanging' AND e.rope_id=? ORDER BY e.sort_key,e.id LIMIT ? OFFSET ?";
     Statement rows(db_.handle(), sql.c_str());
-    rows.bind(1, prefix_bytes);
+    const int limit = text_bytes(text_units);
+    rows.bind(1, limit);
     rows.bind(2, rope_id);
     rows.bind(3, static_cast<std::int64_t>(count));
     rows.bind(4, static_cast<std::int64_t>(offset));
     if (stats) *stats = {};
     std::vector<StoredCard> result;
     while (rows.step()) {
-        auto card = read_summary(db_, rows, stats);
+        auto card = read_summary(db_, rows, limit, stats);
         read_formats(db_, card, extent, stats);
         result.push_back(std::move(card));
     }
     return result;
+}
+
+std::optional<TextSlice> Browser::paper_tail(const domain::Entry& entry, std::size_t offset_units, std::size_t units) {
+    std::lock_guard lock(db_.mutex());
+    Statement row(db_.handle(), "SELECT b.id,substr(b.inline_bytes,?,?),b.relative_path,b.size "
+                                "FROM entries e JOIN representations r ON r.snapshot_id=e.snapshot_id "
+                                "JOIN blobs b ON b.id=r.blob_id WHERE e.id=? AND e.snapshot_id=? "
+                                "AND r.standard_id=13 AND r.status='saved' ORDER BY r.ordinal LIMIT 1");
+    const int start = text_bytes(offset_units), limit = text_bytes(units);
+    row.bind(1, start + 1);
+    row.bind(2, limit);
+    row.bind(3, entry.id);
+    row.bind(4, entry.snapshot_id);
+    if (!row.step()) return {};
+    return read_text_slice(db_, row, 0, start, limit, nullptr);
 }
 
 domain::PathKind Browser::saved_path_kind(const domain::Entry& expected) {
