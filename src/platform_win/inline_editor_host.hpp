@@ -43,6 +43,7 @@ public:
     std::function<void(const application::TextDraft&, const domain::Id&)> committed;
     std::function<void(const domain::Id&)> evicted;
     HWND owner() const { return owner_; }
+    bool has_keyboard_focus() const { return host_ == GetForegroundWindow() && IsChild(host_, GetFocus()); }
     const domain::Id& entry() const { return entry_.id; }
     RECT inset(HWND owner) const;
 

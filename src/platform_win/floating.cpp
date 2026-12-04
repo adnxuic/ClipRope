@@ -16,7 +16,7 @@ namespace cliprope::win {
 namespace {
 constexpr auto floating_class = L"ClipRope.Floating";
 constexpr UINT drag_preview_changed = WM_APP + 0x433;
-enum class Part { none, body, pencil, restore, close, resize };
+enum class Part { none, body, edit_header, pencil, restore, close, resize };
 FloatingMonitor monitor_info(HMONITOR monitor) {
     MONITORINFOEXW info{};
     info.cbSize = sizeof(info);
@@ -162,6 +162,11 @@ struct Floating::Impl {
     std::uint64_t presentations{};
     std::shared_ptr<rendering::WorkspacePaint> paint;
     bool editing() const { return hwnd && actions.editor && actions.editor->owner() == hwnd; }
+    // When the editor has the keyboard, its message loop cancels the captured
+    // header gesture before processing Escape as an edit command.
+    bool editor_handles_escape() const {
+        return pressed == Part::edit_header && actions.editor->has_keyboard_focus();
+    }
     ImageTip image_tip;
     const std::uint64_t preview_owner = next_preview_owner();
     explicit Impl(FloatingActions callbacks) : actions(std::move(callbacks)) {}
@@ -204,6 +209,8 @@ struct Floating::Impl {
         if (!editing() && tracking && card.menu == application::CardMenuKind::text &&
             y >= 6 && y < 32 && x >= w - 59 && x < w - 32) return Part::pencil;
         if (actions.resize && border(pt) && !(editing() && actions.editor->previewing())) return Part::resize;
+        if (editing() && !actions.editor->previewing() && y < presentation::ImageCardLayout::toolbar)
+            return Part::edit_header;
         return Part::body;
     }
     RECT fitted(domain::Layout layout) const {
@@ -342,11 +349,12 @@ struct Floating::Impl {
             }
             return;
         }
-        if (pressed != Part::body)
+        const bool body = pressed == Part::body;
+        if (!body && pressed != Part::edit_header)
             return;
         if (!dragging && !reached_drag_distance(start, screen, original_dpi))
             return;
-        if (!dragging && ctrl) {
+        if (body && !dragging && ctrl) {
             if (!actions.visible_overview || !actions.visible_overview()) {
                 cancel();
                 if (!released && actions.external_drag) actions.external_drag(card);
@@ -362,7 +370,7 @@ struct Floating::Impl {
             cancel();
             return;
         }
-        if (!dragging && polling)
+        if (!dragging && polling && !editor_handles_escape())
             escape = RegisterHotKey(hwnd, 1, MOD_NOREPEAT, VK_ESCAPE) != FALSE;
         if (!dragging && actions.cancel_paste) actions.cancel_paste();
         dragging = true;
@@ -373,7 +381,7 @@ struct Floating::Impl {
             drag_dpi = monitor_info(monitor).dpi;
             drag_monitor = monitor;
         }
-        const auto target = actions.preview_at ? actions.preview_at(screen, card) : std::nullopt;
+        const auto target = body && actions.preview_at ? actions.preview_at(screen, card) : std::nullopt;
         const auto source = presentation::ImageCardLayout::measure(card);
         const auto g = target ? target->geometry : source;
         // The original Floating toolbar and minimum width do not shrink with
@@ -642,7 +650,7 @@ struct Floating::Impl {
             } else if (armed && !(w & MK_CONTROL) && (part == Part::body || tiny_edge(part)) && actions.double_click) {
                 armed = false;
                 actions.double_click(card.entry.id);
-            } else if (part == Part::resize || ((w & MK_CONTROL) && part == Part::body)) {
+            } else if (part == Part::edit_header || part == Part::resize || ((w & MK_CONTROL) && part == Part::body)) {
                 down(pt, (w & MK_CONTROL) != 0);
             }
             return 0;
@@ -663,7 +671,7 @@ struct Floating::Impl {
             return 0;
         case WM_TIMER:
             if (w == 1 && polling) {
-                if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) {
+                if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) && !editor_handles_escape()) {
                     cancel();
                     return 0;
                 }

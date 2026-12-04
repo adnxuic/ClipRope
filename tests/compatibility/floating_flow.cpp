@@ -327,6 +327,96 @@ void resize_roundtrip(const fs::path& exe, const fs::path& profile) {
             clipboard_text_is(sample::text(false)), "Reopen lost the shared scale or the returned head");
 }
 
+RECT move_while_editing(Desktop& host, const fs::path& profile, const Seed& data, HWND card,
+                        HWND field, const std::wstring& draft, bool visible) {
+    const auto editor = GetParent(field);
+    const auto original = rect_of(card), inset = rect_of(editor), text = rect_of(field);
+    const auto dpi = GetDpiForWindow(card);
+    auto pixels = [dpi](int dips) { return MulDiv(dips, dpi, 96); };
+    SendMessageW(field, EM_SETSEL, 0, 0);
+    SendMessageW(field, EM_SCROLLCARET, 0, 0);
+    const POINT from{text.left + pixels(3), text.top + pixels(9)};
+    drag_to(field, from, {from.x + pixels(44), from.y});
+    const auto selection = SendMessageW(field, EM_GETSEL, 0, 0);
+    const auto stationary = rect_of(card);
+    require(HIWORD(selection) > LOWORD(selection) && EqualRect(&original, &stationary),
+            "Dragging the native text moved the Floating paper or missed the selection");
+    const auto first_line = SendMessageW(field, EM_GETFIRSTVISIBLELINE, 0, 0);
+    const auto sequence = GetClipboardSequenceNumber();
+    const auto event = "move-floating " + data.x;
+    auto check_session = [&] {
+        wchar_t value[128]{};
+        SendMessageW(field, WM_GETTEXT, std::size(value), reinterpret_cast<LPARAM>(value));
+        GUITHREADINFO state{sizeof state};
+        require(GetGUIThreadInfo(GetWindowThreadProcessId(card, nullptr), &state) &&
+                state.hwndFocus == field && GetForegroundWindow() == editor && IsWindowVisible(editor) &&
+                GetWindow(editor, GW_OWNER) == card && value == draft &&
+                SendMessageW(field, EM_CANUNDO, 0, 0) && SendMessageW(field, EM_GETSEL, 0, 0) == selection &&
+                SendMessageW(field, EM_GETFIRSTVISIBLELINE, 0, 0) == first_line,
+                "Header drag interrupted the native text editing session");
+    };
+    const POINT grip{center(original).x, original.top + pixels(18)};
+    // The visible case places the grip directly over a real rope card.
+    const POINT target = visible ? center(host.card(data.initial.at(1))) :
+                                   POINT{grip.x - pixels(72), grip.y - pixels(42)};
+    const LONG dx = target.x - grip.x, dy = target.y - grip.y;
+    require(std::abs(dx) + std::abs(dy) > pixels(12), "Fixture header drag must cross the system drag threshold");
+    RECT expected = original, expected_inset = inset;
+    OffsetRect(&expected, dx, dy);
+    OffsetRect(&expected_inset, dx, dy);
+    auto check_preview = [&] {
+        const auto carried = rect_of(card), carried_inset = rect_of(editor);
+        require(EqualRect(&expected, &carried) && EqualRect(&expected_inset, &carried_inset),
+                "Floating paper and text editor did not follow the held header together");
+        check_session();
+    };
+    auto check_rollback = [&] {
+        const auto paper = rect_of(card), actual = rect_of(editor);
+        require(EqualRect(&original, &paper) && EqualRect(&inset, &actual),
+                "Canceled or rejected header drag did not restore the paper and native inset");
+        check_session();
+    };
+    if (visible) {
+        drag_to(card, grip, target, true, check_preview);
+        check_rollback();
+        drag_to(card, grip, target, false, [&] {
+            check_preview();
+            // Deliver the native capture-loss notification on the desktop process's input thread.
+            SendMessageW(card, WM_CAPTURECHANGED, 0, 0);
+        });
+        check_rollback();
+        require(!host.contains(event), "Canceled header drag attempted to persist its layout");
+        drag_to(card, grip, target, false, check_preview);
+        require(until([&] { return host.contains(event + " failed"); }), "Placement failure was not exercised");
+        check_rollback();
+    }
+    const auto path = (profile / "history.db").u8string();
+    sqlite3* raw{};
+    require(sqlite3_open_v2(reinterpret_cast<const char*>(path.c_str()), &raw, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK,
+            "Could not observe the Floating edit fixture");
+    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
+    if (visible) {
+        exec(raw, "DROP TRIGGER reject_placement");
+        key(VK_CONTROL, true);
+    }
+    try {
+        drag_to(card, grip, target, false, check_preview);
+    } catch (...) {
+        if (visible) key(VK_CONTROL, false);
+        throw;
+    }
+    if (visible) key(VK_CONTROL, false);
+    require(until([&] { return host.contains(event + " committed"); }), "Edited Floating placement did not commit");
+    check_session();
+    Statement saved(raw, "SELECT snapshot_id FROM entries WHERE id=? AND state='Floating'");
+    saved.bind(1, data.x);
+    require(saved.step() && saved.text(0) == data.snapshot && order(profile) == data.initial &&
+            GetClipboardSequenceNumber() == sequence, "Header move published, saved or transferred the draft");
+    const auto moved = rect_of(card);
+    require(!EqualRect(&original, &moved), "Committed Floating position did not change");
+    return moved;
+}
+
 void edit_cases(const fs::path& exe, const fs::path& root, Fields& fields) {
     for (const bool visible : {false, true}) {
         const auto profile = root / (visible ? "visible-edit" : "hidden-edit");
@@ -335,9 +425,12 @@ void edit_cases(const fs::path& exe, const fs::path& root, Fields& fields) {
         {
             HistoryStore store(profile);
             sibling = store.copy(data.x, store.create_rope("Other", 2));
-            if (visible)
+            if (visible) {
                 exec(store.database().handle(), "CREATE TRIGGER fail_edit BEFORE UPDATE OF snapshot_id ON entries "
                     "BEGIN SELECT RAISE(ABORT,'fixture write failure'); END");
+                exec(store.database().handle(), "CREATE TRIGGER reject_placement BEFORE UPDATE OF x,y ON card_presentation "
+                     "BEGIN SELECT RAISE(ABORT,'fixture placement failure'); END");
+            }
         }
         Desktop host(exe, profile, visible);
         const auto card = floating(host);
@@ -388,6 +481,11 @@ void edit_cases(const fs::path& exe, const fs::path& root, Fields& fields) {
         require(until([&] { return SendMessageW(edit, WM_GETTEXTLENGTH, 0, 0) == LRESULT(first.size()+2); }),
                 "Native undo did not remove the last edit");
         SendMessageW(edit, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(second.c_str()));
+        const auto moved = move_while_editing(host, profile, data, card, edit, expected, visible);
+        SendMessageW(edit, EM_SETSEL, -1, -1);
+        SendMessageW(edit, WM_CHAR, L'!', 1);
+        require(SendMessageW(edit, WM_GETTEXTLENGTH, 0, 0) == LRESULT(expected.size() + 1) &&
+                SendMessageW(edit, EM_UNDO, 0, 0), "Could not type and undo in the moved editor");
         reset_fields(fields);
         require(IsWindowVisible(edit), "Focus loss discarded the draft");
         click_control(edit);
@@ -404,13 +502,19 @@ void edit_cases(const fs::path& exe, const fs::path& root, Fields& fields) {
         }
         require(until([&] { return !IsWindowVisible(edit); }), "Editing did not return to the card preview");
         const auto actual = rect_of(card);
-        require(EqualRect(&original, &actual) && IsWindowVisible(card) &&
+        require(EqualRect(&moved, &actual) && IsWindowVisible(card) &&
                 static_cast<bool>(IsWindowVisible(host.workspace)) == visible && order(profile) == data.initial &&
                 GetClipboardSequenceNumber() == sequence, "Editing changed window, clipboard or full rope");
         require(!fields.get(Query::changes_a) && !fields.get(Query::changes_b) && fields.get(Query::a_unchanged) &&
                 SendDlgItemMessageW(fields.window, 1, EM_GETSEL, 0, 0) == MAKELONG(4, 5),
                 "Editing delivered text to an external field");
         clean_stop(host);
+        {
+            Desktop restarted(exe, profile);
+            const auto restored = rect_of(floating(restarted));
+            require(EqualRect(&moved, &restored), "Restart did not restore the position committed during editing");
+            clean_stop(restarted);
+        }
         HistoryStore reopened(profile);
         const auto entry = reopened.entry(data.x);
         require(!entry.rope_id && !entry.sort_key && reopened.entry(sibling).snapshot_id == data.snapshot,

@@ -16,6 +16,48 @@ void type_note_character(wchar_t ch) {
     require(SendInput(2, chars, sizeof(INPUT)) == 2, "Synthetic Unicode input failed");
 }
 
+void drag_quick_note_header(HWND card, HWND editor) {
+    const auto field = GetDlgItem(editor, 1760);
+    const auto draft = read(field);
+    SendMessageW(field, EM_SETSEL, 0, 1);
+    const auto original = bounds(card), inset = bounds(editor);
+    const UINT dpi = GetDpiForWindow(card);
+    const POINT grip{center(original).x, original.top + MulDiv(18, dpi, 96)};
+    const int dx = MulDiv(48, dpi, 96), dy = MulDiv(24, dpi, 96);
+    auto at_offset = [&](int x, int y) {
+        auto paper = original, host = inset;
+        OffsetRect(&paper, x, y);
+        OffsetRect(&host, x, y);
+        const auto actual = bounds(card), actual_host = bounds(editor);
+        return EqualRect(&actual, &paper) && EqualRect(&actual_host, &host);
+    };
+    GUITHREADINFO input{sizeof(input)};
+    const DWORD thread = GetWindowThreadProcessId(card, nullptr);
+    for (const bool cancel : {true, false}) {
+        aim(card, grip);
+        mouse(MOUSEEVENTF_LEFTDOWN);
+        try {
+            require(until([&] { return GetGUIThreadInfo(thread, &input) && input.hwndCapture == card; }),
+                    "Quick note header did not capture the drag");
+            require(SetCursorPos(grip.x + dx, grip.y + dy) && until([&] { return at_offset(dx, dy); }),
+                    "Quick note and editor did not follow the header together");
+            if (cancel) {
+                key(VK_ESCAPE, true); key(VK_ESCAPE, false);
+                require(until([&] { return at_offset(0, 0); }), "Escape did not restore the quick note position");
+            }
+        } catch (...) {
+            mouse(MOUSEEVENTF_LEFTUP);
+            throw;
+        }
+        mouse(MOUSEEVENTF_LEFTUP);
+        require(until([&] { return GetGUIThreadInfo(thread, &input) && !input.hwndCapture; }) &&
+                at_offset(cancel ? 0 : dx, cancel ? 0 : dy) && GetForegroundWindow() == editor &&
+                GetWindow(editor, GW_OWNER) == card && input.hwndFocus == field && read(field) == draft &&
+                SendMessageW(field, EM_GETSEL, 0, 0) == MAKELONG(0, 1),
+                "Quick note drag lost its position, focused draft or text selection");
+    }
+}
+
 void quick_notes(const fs::path& exe, bool physical_ime) {
     require(!FindWindowW(L"ClipRope.Listener", nullptr), "Close other ClipRope hosts before testing the global shortcut");
     history_fixture::Directory profile;
@@ -131,6 +173,7 @@ void quick_notes(const fs::path& exe, bool physical_ime) {
         key(VK_RETURN, true); key(VK_RETURN, false);
         type_note_character(L'记');
         require(until([&] { return read(GetDlgItem(editor, 1760)) == L"记\r\n记"; }), "Unicode text or newline lost");
+        drag_quick_note_header(card, editor);
 
         sqlite3* raw{};
         const auto path = (profile.path / "history.db").u8string();

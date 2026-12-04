@@ -488,13 +488,20 @@ void InlineEditorHost::wheel(WPARAM w) {
 }
 bool InlineEditorHost::translate(const MSG& m) {
     if (!owner_ || m.message != WM_KEYDOWN || !IsChild(host_, m.hwnd)) return false;
+    if (m.wParam == VK_ESCAPE && GetCapture() == owner_) {
+        SendMessageW(owner_, WM_CANCELMODE, 0, 0);
+        return true;
+    }
     const bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0;
     if (m.wParam != VK_ESCAPE && m.wParam != VK_TAB && !(ctrl && m.wParam == 'S') &&
         !(m.wParam == VK_RETURN && m.hwnd != field_)) return false;
     if (composing_ || composing(field_)) return false;
     if (m.wParam == VK_TAB) {
         if (!ctrl) SetFocus(GetNextDlgTabItem(host_, m.hwnd, GetKeyState(VK_SHIFT) < 0));
-    } else if (m.wParam == VK_ESCAPE || (m.wParam == VK_RETURN && GetDlgCtrlID(m.hwnd) == IDCANCEL)) cancel();
+    } else if (m.wParam == VK_ESCAPE) {
+        // Holding Escape after a drag was cancelled must not discard its draft.
+        if (!(m.lParam & (1L << 30))) cancel();
+    } else if (m.wParam == VK_RETURN && GetDlgCtrlID(m.hwnd) == IDCANCEL) cancel();
     else save();
     return true;
 }

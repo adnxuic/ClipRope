@@ -9,6 +9,7 @@ The editor occupies the paper's text inset. Its activatable owned tool window su
 | Ctrl+S or footer check | Show the submitted text immediately. Commit the edit in the background. On failure restore the same native field, selection, undo history and scroll position. |
 | Esc or footer cross | Discard this session's changes. An active IME handles its keys first. |
 | Paper wheel or drag | Scroll inside the text field or select text. |
+| Drag the free part of a Floating header | Move the card and its open editor together. Release saves the monitor-relative position. The draft, selection and undo history stay in the editor. Crossing a rope keeps the card Floating. Escape during the drag or loss of capture restores the starting position. |
 | Ordinary focus loss | Keep the draft. Hovered and focused rope navigation stay suspended. |
 | Edit another entry, collapse the Hanging workspace, or browse the edited paper out of view | Save first. A rejected write keeps the original view and draft. |
 | Floating Return or top close | Bind the return destination or the configured close action at click time. Save first, then return, move to ReBin or delete directly. A failed save retains the draft. A failed return or removal retains the saved Floating preview. [Card deletion](0014-rebin.md) |

@@ -1,0 +1,38 @@
+{
+  "status": "accepted_with_open_checks",
+  "reviewer": "Codex",
+  "review": "Tasks/editor-move.md",
+  "conclusion": "The edited paper, its selected word and its two footer actions followed the held header by 145 px right and 80 px down. Releasing the header retained the same frame.",
+  "sources": {
+    "src/platform_win/floating.cpp": "193fb07fc9adf29dee74a406ee28939a0826e5b2c74b8439b8b1d0eb10744411",
+    "src/platform_win/inline_editor_host.cpp": "a357ad92e4ed7fd35e41f4ccdf45cdf7a84c5f482420c8611cdce5ae2e5130c4",
+    "src/platform_win/inline_editor_host.hpp": "05f9886a426efc42859e4263be3fe831edd753bce87f011f95e1d019ebb0852d"
+  },
+  "screenshots": {
+    "before": ["Tasks/editor-move-evidence/before-motion.png"],
+    "after": ["Tasks/editor-move-evidence/after-motion.png"]
+  },
+  "checks": [
+    "Compared Production Release window captures with the same synthetic Quick Note, selection and header movement on a private Windows desktop.",
+    "Measured the owner and editor bounds before, during and after the gesture, then checked the SQLite placement and snapshot identity.",
+    "Canceled a second captured drag, verified focus and undo availability, and continued typing into the moved note."
+  ],
+  "checklist": {
+    "shared_components": {"status": "passed", "evidence": "The existing header, button glyphs, paper and Rich Edit field are visible in both reviewed images. Their relative spacing stayed fixed during the drag."},
+    "control_states": {"status": "passed", "evidence": "The focused field retained its highlighted word during the held and released states. The header gesture uses existing free space."},
+    "edge_states": {"status": "not_applicable", "evidence": "The change adds no popup, expandable control, overflow view or save indicator. The destination is a desktop position in the current edit session."},
+    "input": {"status": "passed", "evidence": "The same focused native field continued to accept characters after release. Cancellation of a second captured header drag returned the owner and editor together."},
+    "accessibility": {"status": "not_applicable", "evidence": "Moving the existing HWNDs adds no control or provider. The edit session retains its native field, focus and selection. Physical screen-reader output is listed below."},
+    "localization_layout": {"status": "open", "evidence": "The reviewed 120-DPI capture shows the Chinese toolbar and English draft. Remaining languages, themes and design DPIs require the matrix in the linked review."},
+    "failure": {"status": "passed", "evidence": "The Production cancellation check restored both positions and retained the focused draft and selection. The linked review records the desktop regression results separately."},
+    "resources": {"status": "passed", "evidence": "GDI/USER handles remained at 78/72 during the held move. The next Quick Note reused the inline host and Rich Edit HWNDs. Measurements after release and repeat opening are in the review."},
+    "visual_review": {"status": "passed", "evidence": "Compared both pairs. Before, both panels show the paper in the upper-left corner. After, the right panel shows it lower and farther right, with the selected text and footer in their original places on the sheet."},
+    "performance": {"status": "passed", "evidence": "Individual first and repeat tray-command-to-visible-editor observations on the fixed Release measured 40.2 ms and 4.7 ms."},
+    "physical": {"status": "open", "evidence": "Use an unlocked mixed-DPI desktop with Windows high contrast, an active IME and a screen reader. Follow the physical check in the linked review."},
+    "automation": {"status": "passed", "evidence": "The scanner passed for 238 production files. The private-desktop fixture exercised the real Release editor and compared observed placement with SQLite."}
+  },
+  "open_checks": [
+    "Complete the remaining English/Chinese theme and design-DPI combinations, including narrow layout.",
+    "Verify mixed-monitor movement during IME input and with Windows high contrast and a screen reader."
+  ]
+}
