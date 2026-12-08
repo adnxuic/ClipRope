@@ -49,6 +49,7 @@
         <li><a href="#paste-mode">Set double-click to Copy only</a></li>
         <li><a href="#card-display">Set text size, image previews and file group behavior</a></li>
         <li><a href="#follow">Choose when the first card updates the clipboard</a></li>
+        <li><a href="#rope-location">Choose where copies go after closing the workspace</a></li>
         <li><a href="#privacy">Exclude an app from clipboard capture</a></li>
         <li><a href="#storage">Find or move your history folder</a></li>
         <li><a href="#shortcuts-settings">Customize shortcuts and appearance</a></li>
@@ -72,6 +73,10 @@
         <dl class="definitions"><dt>Ropes → Update clipboard when switching ropes</dt><dd>On by default. Switching to a nonempty collecting rope copies its first card to the clipboard for your next manual paste.</dd><dt>Cards → Update clipboard when the first card changes</dt><dd>On by default. When you rearrange the current collecting rope and a different card becomes first, its contents are copied. Saving an edit to the first card’s text also updates the clipboard.</dd></dl>
         <p>Scrolling through cards, canceling a drag or switching to an empty rope leaves the clipboard as it was. Neither setting sends a paste shortcut to another window.</p>
         <p><strong>Ropes → Capacity for new ropes</strong> sets the starting limit for ropes you create later. The default is 100; enter a whole number of at least 1. This does not trim existing ropes. To change one, use its <a href="ropes.html#capacity">Edit style…</a> command.</p>
+      </section>
+      <section class="doc-section" id="rope-location" tabindex="-1"><h2>Choose where copies go after closing the workspace</h2>
+        <p><strong>Ropes → Return to main when the workspace closes</strong> is on by default. After you close the workspace, new copies go to <code>main</code> and the workspace reopens on <code>main</code>. Turn this off to keep collecting on the selected rope and reopen on that rope.</p>
+        <p>If you close overview, it reopens in overview with the collecting rope first. Returning to <code>main</code> automatically preserves the clipboard contents.</p>
       </section>
       <section class="doc-section" id="privacy" tabindex="-1"><h2>Exclude an app from clipboard capture</h2>
         <ol><li>Open <strong>Storage &amp; Privacy → Clipboard capture exclusions</strong> and choose <strong>Edit list…</strong>.</li><li>Enter the app’s executable name, such as <code>KeePass.exe</code>, and choose <strong>Add</strong>. Enter the filename without its folder path.</li><li>Choose <strong>Save</strong>. Future copies from the listed apps are skipped. Cards already in your history stay there.</li></ol>

@@ -722,7 +722,8 @@ private:
         actions.detach = [this](const auto& id, POINT point, float x, float y) { detach(id, point, x, y); };
         actions.select = [this](const auto& rope) { select(rope); };
         actions.set_rebin_visible = [this](bool visible) {
-            auto change = [this, visible] {
+            auto change = [this, visible, session = workspace_session_] {
+                if (session != workspace_session_) return;
                 write(L"rope-select", [&] { store_.set_rebin_visible(visible); });
                 collector_changed(store_.active_rope());
             };
@@ -735,7 +736,8 @@ private:
             after_admission([this, rope, top] { store_.save_rope_top(rope, top); });
         };
         actions.reorder_rope = [this](const auto& from, const auto& to, const auto& head, win::DropCompleted landed) {
-          after_admission([this, from, to, head, landed = std::move(landed)] {
+          after_admission([this, from, to, head, session = workspace_session_, landed = std::move(landed)] {
+            if (session != workspace_session_) return;
             auto collector = store_.reorder_rope(from, to, head);
             log("collector " + collector);
 #ifdef CLIPROPE_DESKTOP_PROBES
@@ -772,7 +774,8 @@ private:
 
     void select(const domain::Id& rope) {
         const bool hide_rebin = !workspace_->in_overview() && rope != domain::rebin_id;
-        after_admission([this, rope, hide_rebin] {
+        after_admission([this, rope, hide_rebin, session = workspace_session_] {
+            if (session != workspace_session_) return;
             if (rope == store_.active_rope() || !workspace_->prepare_selection(rope)) return;
             write(L"rope-select", [&] { store_.set_active_rope(rope, hide_rebin); });
             try { collector_changed(rope); }
@@ -1687,7 +1690,8 @@ private:
             // A hidden foreground window can transfer focus to an unrelated app.
             if (target && clipboard_.owns_publication(receipt)) target->restore_interrupted_focus();
             try {
-                if (route == Route::double_click) hide();
+                // The recall already occupies its position among ordered history commands.
+                if (route == Route::double_click) finish_hide();
                 committed();
             } catch (const std::exception&) { error(); }
         }, prepared ? &prepared->snapshot : nullptr);
@@ -1849,10 +1853,29 @@ private:
     void hide() {
         show_after_bind_ = false;
         preparation_.cancel_source(workspace_->window());
+        if (!workspace_->visible()) {
+            recall_session_.forget_editor();
+            return;
+        }
+        // Even a remembered close must settle navigation requested before it.
+        if (!order_.empty() || (card_preferences_.return_to_main_on_close && order_pending())) {
+            const auto session = workspace_session_;
+            queue_command([this, session] {
+                if (session == workspace_session_) finish_hide();
+            });
+        } else finish_hide();
+    }
+    void finish_hide() {
+        if (!workspace_->visible()) return;
         if (inline_editor_.owner() == workspace_->window()) {
             inline_editor_.save([this] { hide(); });
             return;
         }
+        if (card_preferences_.return_to_main_on_close) {
+            try { store_.return_to_main_on_close(!workspace_->in_overview()); }
+            catch (const std::exception&) { error(); return; }
+        }
+        ++workspace_session_;
         recall_session_.forget_editor();
         bound_.reset();
         find_.close(false);
@@ -2279,6 +2302,7 @@ private:
     ULONGLONG paste_deadline_{};
     host::RecallSession recall_session_;
     bool show_after_bind_{};
+    std::uint64_t workspace_session_{};
     win::HistoryClipboard clipboard_;
     win::HistoryCapture capture_;
     application::Appearance appearance_;

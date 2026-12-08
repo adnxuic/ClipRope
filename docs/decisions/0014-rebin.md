@@ -14,7 +14,7 @@ Both rope menus offer **Show ReBin** or **Hide ReBin** immediately below **Next 
 | Previous, next or hide in single ReBin view | Return directly to the last ordinary collector. This includes the next-rope shortcut, Ctrl+wheel and a profile with only main and ReBin. |
 | Browse a visible ReBin in overview | Select, reorder rows and drag cards as on any other rope. Reordering selects the resulting first row. Hiding removes ReBin and preserves ordinary relative order and the last ordinary collector. |
 | Enter single view from overview | Entering ReBin keeps its return destination. Entering an ordinary single view restores ordinary-only cycling. |
-| Collapse or restart | Collapse retains this session's selection and visibility. On restart ReBin is hidden and the last ordinary collector receives captures. Deleting that ordinary rope sets the fallback to main. |
+| Collapse or restart | By default, collapsing selects main. Leaving single ReBin view this way hides ReBin, and leaving overview keeps ReBin visible there. With **Return to main when the workspace closes** off, collapse retains this session's selection and visibility. On restart ReBin is hidden and the last ordinary collector receives captures. Deleting that ordinary rope sets the fallback to main. |
 
 The writer keeps the last ordinary collector in persistent settings. A connection-local SQLite table overlays the effective collector and visibility in the same transaction as rank changes. Pending captures keep the destination bound when observed. Every ReBin entry remains reachable through ordinary Hanging ownership during collection, backup and restore.
 

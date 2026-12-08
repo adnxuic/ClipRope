@@ -210,6 +210,47 @@ void overflow(const fs::path& exe, const fs::path& profile, Fields& fields, bool
     }
 }
 
+void recall_from_other_rope(const fs::path& exe, const fs::path& profile, Fields& fields, bool paste) {
+    seed(profile);
+    domain::Id other, main_head, selected, previous_head;
+    {
+        HistoryStore store(profile);
+        auto preferences = read_card_preferences(store.database());
+        preferences.paste_on_double_click = paste;
+        save_card_preferences(store.database(), preferences);
+        other = store.create_rope("Work", 3);
+        domain::Format text;
+        text.standard_id = CF_UNICODETEXT;
+        text.bytes = sample::formats(true).front().bytes;
+        main_head = store.admit("main", {{text}});
+        text.bytes = sample::formats(false).front().bytes;
+        selected = store.admit(other, {{text}});
+        text.bytes = {'W', 0, 0, 0};
+        previous_head = store.admit(other, {{text}});
+    }
+    Desktop host(exe, profile);
+    reset_fields(fields);
+    show(host, fields);
+    request(host.workspace, WM_COMMAND, WPARAM(win::WorkspaceCommand::next));
+    host.check_display({previous_head, selected});
+    input_click(host.workspace, host.card(selected), fields.window);
+    const auto receipt = "invoke double-click " + selected +
+        (paste ? " published shortcut_sent committed" : " published skipped committed");
+    require(until([&] { return host.contains(receipt) && !IsWindowVisible(host.workspace); }) &&
+            order(profile, other) == Order{selected, previous_head} && order(profile) == Order{main_head} &&
+            clipboard_text_is(sample::text(false)), "Automatic return replaced the recalled card or its clipboard");
+    if (!paste) {
+        require(fields.get(Query::a_unchanged) && !fields.get(Query::changes_a) && !fields.get(Query::changes_b),
+                "Copy only inserted into an editor");
+        input_paste(fields.window);
+    }
+    require(until([&] { return fields.get(Query::a_replaced) != 0; }) &&
+            fields.get(Query::changes_a) == 1 && !fields.get(Query::changes_b),
+            "The original editor did not consume the selected card exactly once");
+    show(host, fields);
+    host.check_display({main_head});
+}
+
 void delivery(const fs::path& exe, const fs::path& profile, Fields& fields) {
     seed(profile);
     ClipboardPublisher producer;
@@ -324,7 +365,11 @@ int wmain(int argc, wchar_t** argv) {
         history_fixture::Directory temporary;
         Fields fields;
         fields.start();
-        if (paste) delivery(argv[1], temporary.path / "delivery", fields);
+        if (paste) {
+            delivery(argv[1], temporary.path / "delivery", fields);
+            recall_from_other_rope(argv[1], temporary.path / "other-paste", fields, true);
+            recall_from_other_rope(argv[1], temporary.path / "other-copy", fields, false);
+        }
         else if (deferred) {
             deferred_delivery(argv[1], temporary.path / "accepted", fields, false);
             deferred_delivery(argv[1], temporary.path / "replaced", fields, true);

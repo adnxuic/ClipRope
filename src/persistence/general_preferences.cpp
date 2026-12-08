@@ -57,6 +57,7 @@ void reset_global_preferences(Database& db, bool finish_sign_in) {
     if (has_preference_table(handle, "screenshot_preview_preferences")) exec(handle, "DELETE FROM screenshot_preview_preferences WHERE id=1");
     if (has_preference_table(handle, "clipboard_follow_preferences")) exec(handle, "DELETE FROM clipboard_follow_preferences WHERE id=1");
     if (has_preference_table(handle, "card_delete_preferences")) exec(handle, "DELETE FROM card_delete_preferences WHERE id=1");
+    if (has_preference_table(handle, "rope_location_preferences")) exec(handle, "DELETE FROM rope_location_preferences WHERE id=1");
     exec(handle, "DELETE FROM recent_colors");
     tx.commit();
 }

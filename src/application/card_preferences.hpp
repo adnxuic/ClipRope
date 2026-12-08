@@ -12,6 +12,7 @@ struct CardPreferences {
     bool follow_collector = true;
     bool recycle_hanging = false;
     bool recycle_floating = true;
+    bool return_to_main_on_close = true;
     bool operator==(const CardPreferences&) const = default;
 };
 }

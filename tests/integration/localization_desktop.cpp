@@ -237,6 +237,34 @@ void settings_capture(HWND settings, const fs::path& folder, const std::string& 
     SetWindowPos(settings, nullptr, 0, 0, before.right-before.left, before.bottom-before.top,
                  SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOMOVE);
 }
+void rope_location_check(HWND settings, Observation& observer, const fs::path& folder, int locale) {
+    SendDlgItemMessageW(settings, 1502, BM_CLICK, 0, 0);
+    const auto view = FindWindowExW(settings, nullptr, L"ClipRope.SettingsViewport", nullptr);
+    const auto control = GetDlgItem(view, 1931);
+    const auto checked = [&] { return SendMessageW(control, BM_GETCHECK, 0, 0) == BST_CHECKED; };
+    const auto stored = [&] { return observer.scalar("SELECT return_to_main_on_close FROM rope_location_preferences WHERE id=1"); };
+    const auto prefix = std::string(locale == 1 ? "en-US" : "zh-CN") + "-rope-location-";
+    localization::LocalizationManager language;
+    language.set_language(locale == 1 ? localization::Language::english : localization::Language::simplified_chinese);
+    require(control && checked() && text(control) == language.tr(localization::TextKey::settings_ropes_return_to_main_on_close),
+            "Rope location switch lost its default or translated label");
+    native_pattern(control, UIA_TogglePatternId, "Rope location switch lost native Toggle");
+    capture(settings, folder, (prefix + "on").c_str());
+    exec(observer.db.get(), "CREATE TRIGGER fail_rope_location BEFORE INSERT ON rope_location_preferences "
+                            "BEGIN SELECT RAISE(ABORT,'Synthetic location failure'); END");
+    SendMessageW(control, BM_CLICK, 0, 0);
+    const auto feedback = language.tr(localization::TextKey::error_setting_save).data();
+    require(until([&] { return FindWindowExW(view, nullptr, L"STATIC", feedback) != nullptr; }) && checked() && stored() == "1",
+            "Failed rope location save lost its prior value or local feedback");
+    capture(settings, folder, (prefix + "error").c_str());
+    exec(observer.db.get(), "DROP TRIGGER fail_rope_location");
+    SendMessageW(control, BM_CLICK, 0, 0);
+    require(until([&] { return !checked() && stored() == "0"; }), "Retry did not disable return to main");
+    capture(settings, folder, (prefix + "off").c_str());
+    SendMessageW(control, BM_CLICK, 0, 0);
+    require(until([&] { return checked() && stored() == "1"; }), "Rope location could not be enabled again");
+    SendDlgItemMessageW(settings, 1501, BM_CLICK, 0, 0);
+}
 void cards_choice_check(HWND settings, Observation& observer, const fs::path& folder) {
     const auto view=FindWindowExW(settings,nullptr,L"ClipRope.SettingsViewport",nullptr);
     RECT original{}; GetWindowRect(settings,&original);
@@ -302,6 +330,7 @@ void cards_choice_check(HWND settings, Observation& observer, const fs::path& fo
         exec(observer.db.get(),"DROP TRIGGER fail_card_action");
         click_language(action,1); click_language(action,0);
         require(observer.scalar("SELECT paste_on_double_click FROM app_settings WHERE id=1")=="1","Action retry failed");
+        rope_location_check(settings, observer, folder, locale);
         if (!folder.empty()) {
             const char* names[] = {"ropes", "shortcuts", "appearance", "storage", "about"};
             SetWindowPos(settings, nullptr, 0, 0, original.right-original.left, original.bottom-original.top,
@@ -567,6 +596,9 @@ void run(const fs::path& executable, const fs::path& snapshots) {
         require(observer.scalar("SELECT count(*) FROM card_delete_preferences") == "0" &&
                 SendDlgItemMessageW(next_view, 1929, CB_GETCURSEL, 0, 0) == 0 &&
                 SendDlgItemMessageW(next_view, 1930, CB_GETCURSEL, 0, 0) == 1, "Reset lost the card deletion defaults");
+        SendDlgItemMessageW(next, 1502, BM_CLICK, 0, 0);
+        require(observer.scalar("SELECT count(*) FROM rope_location_preferences") == "0" &&
+                SendDlgItemMessageW(next_view, 1931, BM_GETCHECK, 0, 0) == BST_CHECKED, "Reset lost the rope location default");
         restarted.stop();
         require(restarted.clean_exit, "Restarted desktop did not exit cleanly");
     }

@@ -2,6 +2,7 @@
 
 | Task | Verification |
 | --- | --- |
+| Choose the collecting rope when the workspace closes | [Capture ordering, settings and visual review](rope-close.md) |
 | Move a Floating text card while editing | [Header drag, draft preservation and visual review](editor-move.md) |
 | Fill resized text cards with saved content | [Live resize, editing and visual review](resize-paper.md) |
 | Hanging double-click in UI Automation editors | [Regression, release gate and visual review](paste-uia.md) |

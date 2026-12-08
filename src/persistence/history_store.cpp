@@ -240,6 +240,21 @@ void HistoryStore::set_active_rope(std::string_view id, bool hide_rebin) {
     });
 }
 
+void HistoryStore::return_to_main_on_close(bool hide_rebin) {
+    std::lock_guard lock(db_.mutex());
+    domain::Id main;
+    {
+        Statement row(db_.handle(), "SELECT id FROM ropes WHERE is_main=1");
+        if (!row.step()) throw StorageFailure(StorageProblem::damaged_database);
+        main = row.text(0);
+    }
+    if (active_rope() == main) return;
+    mutate([&] {
+        if (hide_rebin) exec(db_.handle(), "DELETE FROM rebin_session");
+        select_collector(main);
+    });
+}
+
 domain::Entry HistoryStore::entry(std::string_view id) {
     std::lock_guard lock(db_.mutex());
     Statement q(db_.handle(), "SELECT id,snapshot_id,rope_id,sort_key,revision FROM entries WHERE id=?");

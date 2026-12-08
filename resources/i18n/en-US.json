@@ -85,6 +85,8 @@
   "settings.cards.follow_head_description": "Includes edits to the collecting rope’s first card.",
   "settings.ropes.follow_collector": "Update clipboard when switching ropes",
   "settings.ropes.follow_collector_description": "Copy the first card of the newly selected collecting rope.",
+  "settings.ropes.return_to_main_on_close": "Return to main when the workspace closes",
+  "settings.ropes.return_to_main_on_close_description": "After you close the workspace, new copies go to main and the workspace reopens on main. Turn this off to use the selected rope for both.",
   "clipboard.head_not_updated": "Clipboard was not updated.",
   "card.text": "Text",
   "settings.cards.font": "Font size (DIP)",

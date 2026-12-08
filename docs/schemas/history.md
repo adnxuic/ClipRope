@@ -28,6 +28,8 @@ as checked 0/1 values. A missing table or row enables both switches. Saving eith
 preference commits both values atomically, and global reset removes the row.
 [Collector head clipboard](../decisions/0024-collector-head-clipboard.md)
 
+The optional singleton `rope_location_preferences` stores `return_to_main_on_close` as 0 or 1. A missing table or row enables the setting. Global reset removes the row. [Collector selection on close](../decisions/0012-rope-clouds.md)
+
 ## Explicit colors and materials
 
 `card_presentation.text_ink`, `card_presentation.paper_tint`,

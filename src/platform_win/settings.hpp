@@ -72,14 +72,15 @@ class Settings final {
     std::optional<int> next_page_;
     void layout();
     enum { card_action = 1920, card_font, card_resolution, card_thumbnails, card_keep_group, rope_capacity,
-           card_screenshot_preview, card_follow_head, rope_follow_collector, card_delete_hanging, card_delete_floating };
+           card_screenshot_preview, card_follow_head, rope_follow_collector, card_delete_hanging, card_delete_floating,
+           rope_return_to_main_on_close };
     static constexpr bool card_choice(int id) {
         return id == card_action || id == card_delete_hanging || id == card_delete_floating;
     }
     static constexpr int card_order[]{card_action, card_follow_head, card_delete_hanging, card_delete_floating,
                                       card_font, card_resolution, card_screenshot_preview,
                                       card_thumbnails, card_keep_group};
-    static constexpr int rope_order[]{rope_capacity, rope_follow_collector};
+    static constexpr int rope_order[]{rope_capacity, rope_follow_collector, rope_return_to_main_on_close};
     static std::wstring wide(std::string_view text);
     enum { language = 1940, launch, topmost, reset, exclusions };
     static constexpr int general_order[]{language, topmost, launch, reset};

@@ -24,7 +24,8 @@ const SettingRow settings[] = {
     {tr(TextKey::card_files), tr(TextKey::settings_cards_thumbnails), nullptr},
     {nullptr, tr(TextKey::settings_cards_keep_group), nullptr},
     {nullptr, tr(TextKey::settings_ropes_capacity), nullptr},
-    {nullptr, tr(TextKey::settings_ropes_follow_collector), tr(TextKey::settings_ropes_follow_collector_description)}
+    {nullptr, tr(TextKey::settings_ropes_follow_collector), tr(TextKey::settings_ropes_follow_collector_description)},
+    {nullptr, tr(TextKey::settings_ropes_return_to_main_on_close), tr(TextKey::settings_ropes_return_to_main_on_close_description)}
 };
 
 template<class T> bool number(HWND source, T& out) {
@@ -94,6 +95,7 @@ void Settings::sync_card_control(int id) {
         const bool on = id == card_resolution ? p.hover_resolution :
                         id == card_follow_head ? p.follow_card_head :
                         id == rope_follow_collector ? p.follow_collector :
+                        id == rope_return_to_main_on_close ? p.return_to_main_on_close :
                         id == card_thumbnails ? p.image_file_previews :
                         id == card_screenshot_preview ? p.screenshot_hover_preview : p.keep_expanded_group;
         SendMessageW(h, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -135,6 +137,7 @@ bool Settings::card_control(int id, int notification) {
     else if (id == card_screenshot_preview) value.screenshot_hover_preview = !value.screenshot_hover_preview;
     else if (id == card_follow_head) value.follow_card_head = !value.follow_card_head;
     else if (id == rope_follow_collector) value.follow_collector = !value.follow_collector;
+    else if (id == rope_return_to_main_on_close) value.return_to_main_on_close = !value.return_to_main_on_close;
     else if (id == card_font) {
         if (!number(row.value, value.font_size) || !(value.font_size >= 6 && value.font_size <= 96))
             error = tr(TextKey::error_font_size);

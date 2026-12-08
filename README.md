@@ -54,7 +54,7 @@ With **Find in Cards** open, type text, a link, or part of a file path. **Enter*
 
 ## History and privacy
 
-The active rope collects copies even while hidden. History lives in `%LOCALAPPDATA%\ClipRope` by default. Open **Global settings → Storage & Privacy** to exclude an application from capture, check disk usage, or move the history folder.
+By default, closing the workspace sends future copies to `main` and selects it the next time you open the workspace. To keep using the selected rope, turn off **Global settings → Ropes → Return to main when the workspace closes**. History lives in `%LOCALAPPDATA%\ClipRope` by default. Open **Global settings → Storage & Privacy** to exclude an application from capture, check disk usage, or move the history folder.
 
 ClipRope keeps the clipboard formats it can restore. The receiving app chooses what to paste. For example, an Excel range can retain its values and formatting, while a chart may paste as a picture.
 

@@ -280,6 +280,7 @@ void reader_compatibility(const fs::path& root, const wchar_t* reader) {
     CardPreferences preferences;
     preferences.paste_on_double_click=false;
     preferences.follow_collector=false;
+    preferences.return_to_main_on_close=false;
     preferences.font_size=17;
     {
         HistoryStore store(profile);
@@ -351,6 +352,7 @@ void follow_head(const fs::path& root, const wchar_t* exe) {
         const auto other = store.create_rope("Other", 100);
         auto prefs = persistence::read_card_preferences(store.database());
         require(prefs.follow_card_head && prefs.follow_collector, "Existing profile did not default to follow");
+        require(prefs.return_to_main_on_close, "Existing v11 profile did not default to returning to main");
         const auto a = store.admit(main, plain());
         const auto b = store.admit(main, plain());
         const auto c = store.admit(other, plain());
@@ -412,13 +414,14 @@ void follow_head(const fs::path& root, const wchar_t* exe) {
         returning = a;
         store.detach(a);
         prefs.follow_card_head = prefs.follow_collector = false;
+        prefs.return_to_main_on_close = false;
         persistence::save_card_preferences(store.database(), prefs);
     }
     const auto seq = GetClipboardSequenceNumber();
     {
         HistoryStore store(root);
         const auto saved = persistence::read_card_preferences(store.database());
-        require(!saved.follow_card_head && !saved.follow_collector, "Reopen lost switches");
+        require(!saved.follow_card_head && !saved.follow_collector && !saved.return_to_main_on_close, "Reopen lost switches");
         persistence::reset_global_preferences(store.database());
         require(persistence::read_card_preferences(store.database()) == CardPreferences{}, "Reset lost follow defaults");
     }

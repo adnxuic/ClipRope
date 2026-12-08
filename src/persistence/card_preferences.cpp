@@ -28,6 +28,10 @@ application::CardPreferences read_card_preferences(Database& db) {
             result.recycle_floating = modes.integer(1) != 0;
         }
     }
+    if (has_preference_table(db.handle(), "rope_location_preferences")) {
+        Statement location(db.handle(), "SELECT return_to_main_on_close FROM rope_location_preferences WHERE id=1");
+        if (location.step()) result.return_to_main_on_close = location.integer(0) != 0;
+    }
     return result;
 }
 void save_card_preferences(Database& db, const application::CardPreferences& value) {
@@ -63,6 +67,12 @@ void save_card_preferences(Database& db, const application::CardPreferences& val
     modes.bind(1, int(value.recycle_hanging));
     modes.bind(2, int(value.recycle_floating));
     modes.run();
+    exec(db.handle(), "CREATE TABLE IF NOT EXISTS rope_location_preferences(id INTEGER PRIMARY KEY CHECK(id=1),"
+                      "return_to_main_on_close INTEGER NOT NULL CHECK(return_to_main_on_close IN (0,1))) STRICT");
+    Statement location(db.handle(), "INSERT INTO rope_location_preferences(id,return_to_main_on_close) VALUES(1,?) "
+                                    "ON CONFLICT(id) DO UPDATE SET return_to_main_on_close=excluded.return_to_main_on_close");
+    location.bind(1, int(value.return_to_main_on_close));
+    location.run();
     tx.commit();
 }
 } // namespace cliprope::persistence

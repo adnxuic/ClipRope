@@ -1,0 +1,86 @@
+{
+  "status": "accepted_with_open_checks",
+  "reviewer": "Codex",
+  "review": "Tasks/rope-close.md",
+  "conclusion": "The third Ropes row identifies the collecting rope for new copies and reopening. In the reviewed English and Chinese windows, the description fits the text column and the two switch positions are distinguishable.",
+  "sources": {
+    "resources/i18n/en-US.json": "23d331c2919e2663a6481c95fbab733f47af22ebecb8605672ee27f1c362a649",
+    "resources/i18n/zh-CN.json": "3eaf766de76c62a8a891f7e4c1fb939a3418db8bb68150ec6e4f4b07c4ecd961",
+    "src/host/desktop.cpp": "157aa65b6168ac902bc44071ca5d49cef0f1c7673199c675ef09824b0ca6376d",
+    "src/platform_win/settings.hpp": "d760710eca684027b7b9a293b79cce4305096b174185760c7b0c5be66fe2ec32",
+    "src/platform_win/settings_cards.cpp": "2a53fb9788bed174fb6e4c2d0c9e05349cdbc50445b516c401ccdcd77a071851"
+  },
+  "screenshots": {
+    "before": [
+      "Tasks/rope-close-evidence/before-en-US.png",
+      "Tasks/rope-close-evidence/before-zh-CN.png"
+    ],
+    "after": [
+      "Tasks/rope-close-evidence/after-en-US.png",
+      "Tasks/rope-close-evidence/after-zh-CN.png",
+      "Tasks/rope-close-evidence/states-en-US.png",
+      "Tasks/rope-close-evidence/states-zh-CN.png",
+      "Tasks/rope-close-evidence/matrix-en-US.png",
+      "Tasks/rope-close-evidence/matrix-zh-CN.png"
+    ]
+  },
+  "checks": [
+    "Compared full Ropes settings pages before and after adding the switch.",
+    "Inspected both localized states and an injected save failure on a private Windows desktop with disposable profiles. Read the saved SQLite value after disabling the option.",
+    "Reviewed the minimum-width Ropes page in two languages, three theme simulations and four design DPIs. Measured the label, description and toggle rectangles on the actual window."
+  ],
+  "checklist": {
+    "shared_components": {
+      "status": "passed",
+      "evidence": "The native check box uses the existing Settings switch renderer, localized static labels, row sizing and trailing control column. Both switches align on the wide page."
+    },
+    "control_states": {
+      "status": "open",
+      "evidence": "The checked and unchecked positions and colors were reviewed in both languages. Mouse hover, held press and keyboard focus ring need an interactive check in the review."
+    },
+    "edge_states": {
+      "status": "open",
+      "evidence": "A rejected save leaves the switch off with a localized error. The minimum-width row remained inside its viewport. This binary control has no expanded list or empty state. Review a blocked write to this exact control for pending feedback."
+    },
+    "input": {
+      "status": "open",
+      "evidence": "Synthetic button activation changed the stored flag, and a Space key down/up pair retried a rejected save. Physical pointer and Tab/Shift+Tab navigation remain open."
+    },
+    "accessibility": {
+      "status": "open",
+      "evidence": "I18N-04.desktop obtained UI Automation Toggle from the window in both locales and passed. A physical screen-reader check of state, feedback and focus remains open."
+    },
+    "localization_layout": {
+      "status": "passed",
+      "evidence": "Measured and reviewed English and Chinese rows at the 680 DIP minimum with light, dark and high-contrast preview palettes at 96, 120, 144 and 192 design DPI."
+    },
+    "failure": {
+      "status": "passed",
+      "evidence": "Rejecting the preference update retained the prior switch position. Removing the failure and activating Space restored the description and enabled the setting."
+    },
+    "resources": {
+      "status": "open",
+      "evidence": "Recorded GDI and USER handle counts over three opens and closes in each test profile. A longer soak and settings-specific Direct2D creation counts remain open."
+    },
+    "visual_review": {
+      "status": "passed",
+      "evidence": "Inspected the 120-DPI full windows, the enabled, disabled and failed-save details, and two contact sheets covering the theme and DPI matrix. The separate Markdown review records the observed layout."
+    },
+    "performance": {
+      "status": "passed",
+      "evidence": "Three consecutive tray Settings-to-Ropes paint timings were recorded for both locales on the baseline and for each qualification matrix condition. See the review for first- and repeat-open samples."
+    },
+    "physical": {
+      "status": "open",
+      "evidence": "Mixed-monitor movement, actual Windows high contrast, hardware keyboard and assistive technology require an interactive test desktop. The row has no text or IME input."
+    },
+    "automation": {
+      "status": "passed",
+      "evidence": "The source scanner passed for 238 production files. The catalog checker validated 424 entries per language. ROPES.default_memory_location and I18N-04.desktop passed on the Qualification Release. The private-desktop check read native switch state, HWND bounds, localized feedback and the persisted value."
+    }
+  },
+  "open_checks": [
+    "Use an unlocked mixed-DPI desktop to inspect actual high contrast, mouse hover and press, focus and Tab navigation, and screen-reader name, state and failure announcement.",
+    "Check pending feedback for a blocked save of this control, sustained reopen resource usage and settings-specific Direct2D target creations."
+  ]
+}

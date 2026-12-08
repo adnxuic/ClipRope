@@ -106,6 +106,11 @@ if(BUILD_TESTING)
         add_test(NAME ARCH-06.management_order COMMAND cliprope_station_test $<TARGET_FILE:cliprope_management_order_test>
             $<TARGET_FILE:cliprope_desktop> $<TARGET_FILE:cliprope_ole_source>)
         set_tests_properties(ARCH-06.management_order PROPERTIES TIMEOUT 40)
+        add_executable(cliprope_rope_location_test tests/compatibility/rope_location.cpp)
+        target_link_libraries(cliprope_rope_location_test PRIVATE cliprope_history cliprope_hotkey_settings cliprope_clipboard)
+        add_test(NAME ROPES.default_memory_location COMMAND cliprope_station_test $<TARGET_FILE:cliprope_rope_location_test>
+            $<TARGET_FILE:cliprope_desktop> $<TARGET_FILE:cliprope_ole_source>)
+        set_tests_properties(ROPES.default_memory_location PROPERTIES TIMEOUT 45)
         add_executable(cliprope_pending_controls_test tests/compatibility/pending_controls.cpp)
         target_link_libraries(cliprope_pending_controls_test PRIVATE cliprope_card_edit cliprope_ropes cliprope_tray cliprope_fluent ole32)
         add_test(NAME ARCH-06.pending_controls COMMAND cliprope_station_test $<TARGET_FILE:cliprope_pending_controls_test>

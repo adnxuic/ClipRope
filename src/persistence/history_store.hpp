@@ -25,6 +25,8 @@ public:
     std::uint64_t failed_head_notifications() const noexcept { return failed_head_notifications_.load(); }
     domain::Id create_rope(std::string_view name, int capacity);
     void set_active_rope(std::string_view id, bool hide_rebin = false);
+    // An automatic workspace close changes the collector without publishing its head.
+    void return_to_main_on_close(bool hide_rebin);
     void set_rebin_visible(bool visible);
     bool rebin_visible();
     // Insert in the circular order beginning at expected_head and select its new head atomically.

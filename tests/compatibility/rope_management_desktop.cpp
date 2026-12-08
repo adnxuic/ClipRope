@@ -454,6 +454,9 @@ void rebin_navigation(const fs::path& host) {
         HistoryStore s(profile.path);
         a = s.create_rope("A", 3);
         s.set_active_rope(a);
+        auto preferences = read_card_preferences(s.database());
+        preferences.return_to_main_on_close = false;
+        save_card_preferences(s.database(), preferences);
         floating = s.admit(a, sample('F'));
         s.detach(floating, {"", 40, 640, 220, 140});
     }

@@ -16,6 +16,8 @@
   "settings.cards.follow_head_description": "包括对当前收集绳首卡的编辑。",
   "settings.ropes.follow_collector": "切换收集绳时更新剪贴板",
   "settings.ropes.follow_collector_description": "切换后，将新收集绳的首卡内容复制到剪贴板。",
+  "settings.ropes.return_to_main_on_close": "默认记忆位置",
+  "settings.ropes.return_to_main_on_close_description": "收起后，新复制的内容保存到 main，下次唤醒时打开 main。关闭此选项后，新复制的内容保存到当前选中的绳子，下次唤醒时打开该绳子。",
   "clipboard.head_not_updated": "剪贴板未更新。",
   "settings.cards.screenshot_preview": "截图悬停全图预览",
   "common.cancel": "取消",
