@@ -96,8 +96,12 @@ class Contracts(unittest.TestCase):
             self.assertTrue(ui.check_evidence(root,{source}))
             (root/source).write_text('later UI')
             self.assertTrue(ui.check_evidence(root,{source,name}))
+            later = 'tests/compatibility/fluent/evidence/widget-later.json'
+            (root/later).write_text(json.dumps({**data, 'sources': {source: ui.source_hash(root/source)}}))
+            self.assertEqual(ui.check_evidence(root,{source,name,later}),[])
             data['status']='captured'; (root/name).write_text(json.dumps(data))
             self.assertTrue(ui.check_evidence(root,{source,name}))
+            self.assertTrue(ui.check_evidence(root,{source,name,later}))
             (root/source).unlink()
             self.assertTrue(ui.check_evidence(root,{source}))
             data['status']='accepted_with_open_checks'; data['sources'][source]='deleted'

@@ -4,7 +4,7 @@
 <h1 align="center">ClipRope</h1>
 <p align="center">把 Windows 剪贴板历史挂在绳上，需要时，摘一张放在桌面。</p>
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
-<p align="center"><a href="https://github.com/adnxuic/ClipRope/releases/tag/v0.1.0">下载 Windows x64 安装包</a> · <a href="https://adnxuic.github.io/ClipRope/website/?lang=zh-CN">试用交互演示</a> · <a href="https://adnxuic.github.io/ClipRope/user/ClipRope-Docs.html">阅读用户手册</a> · <a href="https://github.com/adnxuic/ClipRope/issues">反馈问题</a></p>
+<p align="center"><a href="https://github.com/adnxuic/ClipRope/releases/latest">下载 Windows x64 安装包</a> · <a href="https://adnxuic.github.io/ClipRope/website/?lang=zh-CN">试用交互演示</a> · <a href="https://adnxuic.github.io/ClipRope/user/ClipRope-Docs.html">阅读用户手册</a> · <a href="https://github.com/adnxuic/ClipRope/issues">反馈问题</a></p>
 
 <p align="center">
   <img src="resources/cliprope-demo.gif" width="960" alt="切到 Field notes 绳后，复制的句子挂成一张卡片，双击即可将原句粘贴到编辑器的空行。灯塔全图和框选的窄幅截图随后挂上绳子。截图被拖到桌面成为悬浮卡片，点击回绳后切回 main 绳。">
@@ -14,10 +14,10 @@
 
 ## 安装与校验
 
-从 v0.1.0 发布页的 **Assets** 下载 `ClipRope-0.1.0-windows-x64.exe` 和同名的 `.exe.sha256` 文件。在下载目录打开 PowerShell，运行下列命令。将输出的 **Hash** 与校验文件开头的 64 位十六进制值逐位比对。两者一致后，运行安装程序，从开始菜单打开 **ClipRope**。
+从最新发布页的 **Assets** 下载 Windows x64 安装包和对应的 `.exe.sha256` 文件。在下载目录打开 PowerShell，把下列命令中的文件名换成所下载的安装包文件名。将输出的 **Hash** 与校验文件开头的 64 位十六进制值逐位比对。两者一致后，运行安装程序，从开始菜单打开 **ClipRope**。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\ClipRope-0.1.0-windows-x64.exe
+Get-FileHash -Algorithm SHA256 .\ClipRope-0.1.1-windows-x64.exe
 ```
 
 ## 快速上手
@@ -60,7 +60,7 @@ ClipRope 保存能够还原的剪贴板格式，由接收应用决定使用哪�
 
 ## 从源码构建
 
-在 Windows x64 上安装 Git、PowerShell 7、Python 3.11 或更高版本，以及 Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载。Release 构建要求 MSVC 19.40.33811（v143）、CMake 3.28.3-msvc11 和 Windows SDK 10.0.22621.0。在 Git 克隆的仓库中运行 `git switch --detach v0.1.0`，即可切换到此版本的源码。
+在 Windows x64 上安装 Git、PowerShell 7、Python 3.11 或更高版本，以及 Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载。Release 构建要求 MSVC 19.40.33811（v143）、CMake 3.28.3-msvc11 和 Windows SDK 10.0.22621.0。在 Git 克隆的仓库中运行 `git switch --detach v0.1.1`，即可切换到此版本的源码。
 
 在仓库根目录执行以下命令，编译并启动使用独立历史目录的开发版。如果日常使用的 ClipRope 正在运行，请先从托盘菜单选择**退出**。
 
@@ -69,14 +69,14 @@ pwsh -File tools/build.ps1
 pwsh -File tools/build.ps1 -Action RunDev
 ```
 
-构建产物是 `build/app/ClipRope.exe`。`RunDev` 使用 `build/test-data/manual` 存放开发版历史。要制作安装包，先退出开发版，再运行核心回归测试并打包通过验证的 Release 构建。
+构建产物是 `build/app/ClipRope.exe`。`RunDev` 使用 `build/test-data/manual` 存放开发版历史。要制作安装包，先退出所有运行中的 ClipRope，在已解锁的 Windows 测试桌面运行交互发布测试，再打包通过验证的 Release 构建。
 
 ```powershell
-pwsh -File tools/build.ps1 -Action Test
+pwsh -File tools/build.ps1 -Action Test -Interactive
 pwsh -File tools/build.ps1 -Action Package
 ```
 
-测试与打包使用仓库自带的 NSIS 3.13 编译器。构建脚本会在解压前校验 SHA-256。生成的安装程序位于 `build/packages/ClipRope-0.1.0-windows-x64.exe`。
+测试与打包使用仓库自带的 NSIS 3.13 编译器。构建脚本会在解压前校验 SHA-256。生成的安装程序位于 `build/packages/ClipRope-0.1.1-windows-x64.exe`。
 
 ## 问题反馈
 

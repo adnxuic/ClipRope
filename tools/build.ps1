@@ -308,7 +308,7 @@ function Publish-Runtime {
     $startupOption = if ($startup -and $startup.Value) { '/STARTUP' } else { '/NOSTARTUP' }
     # package.ps1 repeats receipt validation; production packaging never copies a loose desktop.
     New-VerifiedPackage $receipt
-    $installer = Join-Path $build 'packages/ClipRope-0.1.0-windows-x64.exe'
+    $installer = Join-Path $build 'packages/ClipRope-0.1.1-windows-x64.exe'
     Assert-Idle -IncludeDaily
     $process = Start-Process -FilePath $installer -ArgumentList @('/S',$startupOption) -WindowStyle Hidden -PassThru -Wait
     if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode); no successful publish was recorded." }

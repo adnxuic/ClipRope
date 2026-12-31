@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 include(cmake/build_layout.cmake)
-project(ClipRope VERSION 0.1.0 LANGUAGES C CXX)
+project(ClipRope VERSION 0.1.1 LANGUAGES C CXX)
 add_custom_target(cliprope_build_session
     COMMAND "${CMAKE_COMMAND}" -P "${PROJECT_SOURCE_DIR}/cmake/check_build_session.cmake" VERBATIM)
 

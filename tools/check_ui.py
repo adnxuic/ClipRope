@@ -167,6 +167,7 @@ def check_evidence(root: Path, changed: set[str]) -> list[str]:
         return []
     records = sorted(p for p in changed if p.startswith('tests/compatibility/fluent/evidence/') and p.endswith('.json'))
     covered, errors = set(), []
+    stale_sources = []
     for name in records:
         try:
             data = json.loads(safe_file(root, name).read_text(encoding='utf-8'))
@@ -199,10 +200,14 @@ def check_evidence(root: Path, changed: set[str]) -> list[str]:
                         covered.add(path)
                         continue
                     if source_hash(safe_file(root, path)) != digest:
-                        raise ValueError(f'Capture evidence is stale for {path}')
+                        stale_sources.append((name, path))
+                        continue
                     covered.add(path)
         except (KeyError, ValueError, OSError, TypeError) as error:
             errors.append(f'{name}: {error}')
+    # A push can include several reviewed changes to the same shared UI file.
+    errors.extend(f'{name}: Capture evidence is stale for {path}'
+                  for name, path in stale_sources if path not in covered)
     errors.extend(f'{path}: UI change needs a changed, source-bound visual acceptance record' for path in sorted(required - covered))
     return errors
 

@@ -4,7 +4,7 @@
 <h1 align="center">ClipRope</h1>
 <p align="center">A clipboard history manager for Windows. Hang clips on ropes or pull them onto your desktop.</p>
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
-<p align="center"><a href="https://github.com/adnxuic/ClipRope/releases/tag/v0.1.0">Download for Windows x64</a> · <a href="https://adnxuic.github.io/ClipRope/website/?lang=en">Try the demo</a> · <a href="https://adnxuic.github.io/ClipRope/user/en/ClipRope-Docs.html">Read the user guide</a> · <a href="https://github.com/adnxuic/ClipRope/issues">Report an issue</a></p>
+<p align="center"><a href="https://github.com/adnxuic/ClipRope/releases/latest">Download for Windows x64</a> · <a href="https://adnxuic.github.io/ClipRope/website/?lang=en">Try the demo</a> · <a href="https://adnxuic.github.io/ClipRope/user/en/ClipRope-Docs.html">Read the user guide</a> · <a href="https://github.com/adnxuic/ClipRope/issues">Report an issue</a></p>
 
 <p align="center">
   <img src="resources/cliprope-demo.gif" width="960" alt="On the Field notes rope, a copied sentence becomes a card. Double-clicking it pastes the sentence into the editor. A lighthouse image and a narrow snip hang beside it. The snip is dragged onto the desktop, then returned to the rope before switching back to main.">
@@ -14,10 +14,10 @@ Copy a paragraph, a screenshot, or a group of files. Each copy becomes a **Hangi
 
 ## Install on Windows x64
 
-Under **Assets** on the v0.1.0 release page, download `ClipRope-0.1.0-windows-x64.exe` and its companion `.exe.sha256` file. Run the command below in PowerShell from your download folder. Compare the **Hash** with the 64 hexadecimal digits at the start of the checksum file. If they match, run the installer and open **ClipRope** from the Start menu.
+Under **Assets** on the latest release page, download the Windows x64 installer and its companion `.exe.sha256` file. Run the command below in PowerShell from your download folder, using the installer filename you downloaded. Compare the **Hash** with the 64 hexadecimal digits at the start of the checksum file. If they match, run the installer and open **ClipRope** from the Start menu.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\ClipRope-0.1.0-windows-x64.exe
+Get-FileHash -Algorithm SHA256 .\ClipRope-0.1.1-windows-x64.exe
 ```
 
 ## Quick start
@@ -60,7 +60,7 @@ ClipRope keeps the clipboard formats it can restore. The receiving app chooses w
 
 ## Build from source
 
-On Windows x64, install Git, PowerShell 7, Python 3.11 or newer, and Visual Studio 2022 with **Desktop development with C++**. The Release build requires MSVC 19.40.33811 (v143), CMake 3.28.3-msvc11, and Windows SDK 10.0.22621.0. In a Git clone of the repository, run `git switch --detach v0.1.0` to build this release.
+On Windows x64, install Git, PowerShell 7, Python 3.11 or newer, and Visual Studio 2022 with **Desktop development with C++**. The Release build requires MSVC 19.40.33811 (v143), CMake 3.28.3-msvc11, and Windows SDK 10.0.22621.0. In a Git clone of the repository, run `git switch --detach v0.1.1` to build this release.
 
 From the repository root, build and run a development copy with its own history. If the installed copy is running, choose **Exit** from its tray menu first.
 
@@ -69,14 +69,14 @@ pwsh -File tools/build.ps1
 pwsh -File tools/build.ps1 -Action RunDev
 ```
 
-The build writes `build/app/ClipRope.exe`. `RunDev` opens it with a separate history in `build/test-data/manual`. To make an installer, exit the development copy, run the core regression suite, and package the verified Release build.
+The build writes `build/app/ClipRope.exe`. `RunDev` opens it with a separate history in `build/test-data/manual`. To make an installer, close all running copies of ClipRope, run the interactive release tests on an unlocked Windows test desktop, and package the verified Release build.
 
 ```powershell
-pwsh -File tools/build.ps1 -Action Test
+pwsh -File tools/build.ps1 -Action Test -Interactive
 pwsh -File tools/build.ps1 -Action Package
 ```
 
-Testing and packaging use the bundled NSIS 3.13 compiler. The build checks its SHA-256 before extraction. The installer is written to `build/packages/ClipRope-0.1.0-windows-x64.exe`.
+Testing and packaging use the bundled NSIS 3.13 compiler. The build checks its SHA-256 before extraction. The installer is written to `build/packages/ClipRope-0.1.1-windows-x64.exe`.
 
 ## Report a problem
 

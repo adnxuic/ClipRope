@@ -7,6 +7,7 @@ param(
     [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedImageSha256,
     [switch]$UseEmptyCurrentUserInstallation,
     [string]$PredecessorVersion = '0.1.0-preview.1',
+    [string]$CandidateVersion = '0.1.1',
     [string]$CompressionBaseline,
     [string]$PayloadReceipt,
     [switch]$InstalledSlotsOnly
@@ -110,7 +111,7 @@ if ($CompressionBaseline) {
                 $timer = [Diagnostics.Stopwatch]::StartNew()
                 RunSetup $packages[$codec] @('/S','/NOSTARTUP')
                 $timer.Stop()
-                AssertInstall '0.1.0' $false
+                AssertInstall $CandidateVersion $false
                 AssertPayload
                 [pscustomobject]@{trial=$trial;codec=$codec;operation=$operation;ms=$timer.Elapsed.TotalMilliseconds;
                     installed_bytes=(Get-ChildItem -LiteralPath $current -File | Measure-Object Length -Sum).Sum;
@@ -129,12 +130,12 @@ $oldSlot=SlotFingerprint
 $oldBytes=(Get-ChildItem -LiteralPath $current -File -Recurse | Measure-Object Length -Sum).Sum
 Record ('Clean predecessor install, real external copy and native restore passed. Startup off. Image '+$oldImage)
 RunSetup $new @('/S')
-AssertInstall '0.1.0' $false
+AssertInstall $CandidateVersion $false
 Record 'Upgrade retained the disabled legacy sign-in setting.'
 RunSetup $new @('/S','/ROLLBACK')
 AssertInstall $PredecessorVersion $false
 RunSetup $new @('/S','/STARTUP')
-AssertInstall '0.1.0' $true
+AssertInstall $CandidateVersion $true
 $rcImage=(Get-FileHash -LiteralPath $program).Hash
 $newBytes=(Get-ChildItem -LiteralPath $current -File -Recurse | Measure-Object Length -Sum).Sum
 [pscustomobject]@{predecessor_bytes=$oldBytes;candidate_bytes=$newBytes;
@@ -157,7 +158,7 @@ $guard=[Threading.Mutex]::new($false,'Global\ClipRope.Package.Change.v1')
 try {
     $rejected=Start-Process -FilePath $new -ArgumentList '/S','/ROLLBACK' -WindowStyle Hidden -Wait -PassThru
     if ($rejected.ExitCode -ne 6) { throw 'Concurrent setup did not refuse the existing transaction.' }
-    AssertInstall '0.1.0' $true
+    AssertInstall $CandidateVersion $true
 } finally { $guard.Dispose() }
 $sentinel=Join-Path $install ('previous/install-fixture-'+[Guid]::NewGuid().ToString('N')+'.txt')
 $handle=[IO.File]::Open($sentinel,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
@@ -173,7 +174,7 @@ $locked=[IO.File]::Open($program,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.F
 try {
     $rejected=Start-Process -FilePath $new -ArgumentList '/S','/ROLLBACK' -WindowStyle Hidden -Wait -PassThru
     if ($rejected.ExitCode -eq 0) { throw 'Rollback accepted an exclusively retained binary.' }
-    AssertInstall '0.1.0' $true
+    AssertInstall $CandidateVersion $true
 } finally { $locked.Dispose() }
 Record 'Concurrent setup, an unknown previous-slot file and a locked binary stopped setup before changing either package.'
 RunSetup $new @('/S','/ROLLBACK')
@@ -182,7 +183,7 @@ if ((SlotFingerprint) -ne $oldSlot) { throw 'Rollback did not restore the matche
 TestHistory '--verify-retained-profile'
 Record 'Rollback restored the actual predecessor binary, sign-in choice and seeded history.'
 RunSetup $new @('/S','/NOSTARTUP')
-AssertInstall '0.1.0' $false
+AssertInstall $CandidateVersion $false
 TestHistory '--verify-retained-profile'
 Uninstall $false
 if (!(Test-Path -LiteralPath (Join-Path $store 'history.db'))) { throw 'Keep-history uninstall removed the store.' }
@@ -190,7 +191,7 @@ $install = Join-Path ([IO.Path]::GetTempPath()) ("ClipRope relocated 应用 " + 
 $current = Join-Path $install 'current'
 $program = Join-Path $current 'ClipRope.exe'
 RunSetup $new @('/S',"/D=$install")
-AssertInstall '0.1.0' $true
+AssertInstall $CandidateVersion $true
 TestHistory '--verify-retained-profile'
 TestHistory '--check-installed-worker'
 Record 'Reinstallation in a different Unicode path retained both original IDs, state and hashes and launched its worker.'
@@ -213,7 +214,7 @@ foreach ($enabled in @($true, $false)) {
         if (Startup) { throw 'Direct launch recreated an externally removed registration.' }
     }
     RunSetup $new @('/S')
-    AssertInstall '0.1.0' $enabled
+    AssertInstall $CandidateVersion $enabled
     TestHistory '--verify-retained-profile'
     Uninstall $true
     Record "Setup adopted direct-run history and preserved sign-in enabled=$enabled."
